@@ -66,16 +66,16 @@ h3{font-size:20px;line-height:1.3;letter-spacing:-.01em;margin:0 0 12px}p{margin
 .site-header{position:sticky;top:0;z-index:200;box-shadow:0 3px 16px rgba(23,61,48,.07)}
 .oracle-toolbar{background:#6750a4;color:#fff;position:relative}
 .oracle-toolbar-inner{display:flex;align-items:stretch;gap:14px}
-.oracle-trigger{appearance:none;display:flex;align-items:center;gap:15px;flex:1 1 auto;min-width:0;width:auto;min-height:54px;padding:10px 0;border:0;background:transparent;color:inherit;cursor:pointer;text-align:left;font:inherit}
-.oracle-standalone-link{display:inline-flex;flex:none;align-self:center;align-items:center;justify-content:center;gap:8px;padding:8px 12px;border:1px solid rgba(255,255,255,.62);border-radius:7px;background:rgba(255,255,255,.08);color:#fff;text-decoration:none;font-size:13px;font-weight:750;white-space:nowrap}
+.oracle-trigger{appearance:none;display:flex;align-items:center;gap:15px;flex:1 1 auto;min-width:0;width:auto;min-height:38px;padding:4px 0;border:0;background:transparent;color:inherit;cursor:pointer;text-align:left;font:inherit}
+.oracle-standalone-link{display:inline-flex;flex:none;align-self:center;align-items:center;justify-content:center;gap:6px;padding:3px 10px;border:1px solid rgba(255,255,255,.62);border-radius:7px;background:rgba(255,255,255,.08);color:#fff;text-decoration:none;font-size:13px;font-weight:750;white-space:nowrap}
 .oracle-standalone-link:hover{background:rgba(255,255,255,.19)}
 .oracle-standalone-link:focus-visible{outline:3px solid #f5d6ff;outline-offset:2px}
 .oracle-trigger:hover,.oracle-trigger[aria-expanded="true"]{background:#594093}
 .oracle-trigger:focus-visible{outline:3px solid #f5d6ff;outline-offset:-5px}
-.oracle-trigger-icon{display:grid;place-items:center;flex:none;width:31px;height:31px;border-radius:50%;border:1px solid rgba(255,255,255,.75);font-weight:800;font-size:18px;line-height:1}
-.oracle-trigger-main{font-weight:750;letter-spacing:.01em;font-size:16px}
+.oracle-trigger-icon{display:grid;place-items:center;flex:none;width:24px;height:24px;border-radius:50%;border:1px solid rgba(255,255,255,.75);font-weight:800;font-size:15px;line-height:1}
+.oracle-trigger-main{font-weight:750;letter-spacing:.01em;font-size:14px}
 .oracle-trigger-hint{margin-left:auto;color:#efe8ff;font-size:13px}
-.oracle-trigger-chevron{flex:none;font-size:20px;line-height:1;transition:transform .18s ease}
+.oracle-trigger-chevron{flex:none;font-size:16px;line-height:1;transition:transform .18s ease}
 .oracle-trigger[aria-expanded="true"] .oracle-trigger-chevron{transform:rotate(180deg)}
 .oracle-drawer[hidden]{display:none}
 .oracle-drawer{position:absolute;top:100%;left:0;right:0;z-index:210;height: min(730px, calc(100dvh - var(--oracle-header-height, 140px) - 8px));min-height:200px;background:transparent;padding:0 max(18px,calc((100vw - 1080px)/2));filter:drop-shadow(0 19px 22px rgba(24,24,38,.2))}
@@ -91,10 +91,10 @@ h3{font-size:20px;line-height:1.3;letter-spacing:-.01em;margin:0 0 12px}p{margin
 .oracle-frame{display:block;flex:1;min-height:0;width:100%;border:0;background:#f8f8f4}
 @media(max-width:750px){
   .oracle-toolbar-inner{gap:8px}
-  .oracle-trigger{padding:8px 0;min-height:52px;gap:9px}
+  .oracle-trigger{padding:5px 0;min-height:44px;gap:9px}
   .oracle-trigger-hint{display:none}
   .oracle-trigger-main{font-size:14px;line-height:1.2}
-  .oracle-standalone-link{font-size:12px;padding:8px 9px;gap:5px}
+  .oracle-standalone-link{font-size:12px;padding:5px 9px;gap:5px;min-height:36px}
   .oracle-drawer{padding:0 6px}
   .oracle-drawer-top{padding:8px 11px;flex-wrap:wrap}
   .oracle-drawer-top span{display:none}
