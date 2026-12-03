@@ -144,14 +144,18 @@
   const status=panel.querySelector("[role=status]");
   const params=new URLSearchParams(location.search);
   const selected=params.get("topic");
-  if(selected&&[...interest.options].some(o=>o.value===selected))interest.value=selected;
+  if(selected&&selected.trim()&&selected.length<=160){
+    if(![...interest.options].some(o=>o.value===selected))interest.add(new Option(selected,selected));
+    interest.value=selected;
+  }
   const intentParam=params.get("intent");
   if(intentParam&&[...intent.options].some(o=>o.value===intentParam))intent.value=intentParam;
   function draft(){
     const issue=params.get("issue");
     const lines=["Вітаю!","", "Мене цікавить «"+interest.value+"».","Формат участі: "+intent.value+"."];
     if(params.get("focus")==="author")lines.push("Маю питання до автора Моделі середовища.");
-    if(params.get("focus")==="demo")lines.push("Мене цікавить участь у громадській передпроєктній роботі та підготовці Демонстраційної моделі.");
+    if(params.get("focus")==="demo")lines.push("Мене цікавить участь у розробленні Демонстраційної моделі середовища.");
+    if(params.get("focus")==="recovery")lines.push("Мене цікавить сприяння формуванню вимог та умов конкурсу проектів організації тотально зруйнованих територій України та ініціюванню створення Робочої групи.");
     if(issue)lines.push("Предмет уточнення з Оракула: "+issue.slice(0,250));
     lines.push("", "Моє питання або можливий внесок: ");
     message.value=lines.join("\n");status.textContent="";
@@ -160,7 +164,7 @@
   intent.addEventListener("change",draft);
   draft();
   // Preserve the intent of older Oracle links after the root homepage was removed.
-  if(params.get("focus")==="demo" || params.get("focus")==="author" || params.has("issue")) {
+  if(["demo","author","recovery"].includes(params.get("focus")) || params.has("issue") || location.hash==="#cooperation") {
     requestAnimationFrame(()=>{
       const target=document.getElementById("participate");
       if(target) target.scrollIntoView({block:"start"});
