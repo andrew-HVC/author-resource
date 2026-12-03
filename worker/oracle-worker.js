@@ -481,12 +481,12 @@ async function publicCounterTotals(env,page){
 // Resolve focused text/graphic object from our own published source manifests.
 // The request supplies ONLY a bounded object ID, never arbitrary context or a URL.
 // Fetching a graphic passport never submits image bytes to the language model.
-async function resolveOracleFocus(rawFocus) {
+async function resolveOracleFocus(rawFocus, siteBase = LEGACY_SITE_BASE) {
   const id=typeof rawFocus==="string"?rawFocus:"";
   if(!/^(?:text:(?:model|feniks|demo):[a-z][a-z0-9-]{0,49}|graphic:GR-[0-9]{3,5})$/.test(id))
     return null;
   const isGraphic=id.startsWith("graphic:");
-  const catalogUrl="https://andrew-hvc.github.io/author-resource/assets/"+
+  const catalogUrl=siteBase+"assets/"+
     (isGraphic?"visuals.json":"context.json");
   try{
     const r=await fetch(catalogUrl,{cf:{cacheTtl:120,cacheEverything:true}});
@@ -974,7 +974,20 @@ async function dispatchPortalRequest(request,env,ctx,cors){
 async function retentionCleanup(env){await purgeOldTexts(env);}
 
 /* End portal subsystem. */
-const SITE_ORIGIN = "https://andrew-hvc.github.io";
+// Domain migration: keep the existing GitHub Pages origin working until
+// the custom domain, its certificate and both identity providers are ready.
+const LEGACY_SITE_ORIGIN = "https://andrew-hvc.github.io";
+const LEGACY_SITE_BASE = LEGACY_SITE_ORIGIN + "/author-resource/";
+const CUSTOM_SITE_ORIGIN = "https://archeonomus.systems";
+const CUSTOM_SITE_BASE = CUSTOM_SITE_ORIGIN + "/";
+const SITE_ORIGINS = new Set([LEGACY_SITE_ORIGIN, CUSTOM_SITE_ORIGIN]);
+function siteBaseForOrigin(origin) {
+  return origin === CUSTOM_SITE_ORIGIN ? CUSTOM_SITE_BASE : LEGACY_SITE_BASE;
+}
+function siteLinksForOrigin(value, origin) {
+  return String(value || "").replaceAll(LEGACY_SITE_BASE,siteBaseForOrigin(origin))
+    .replaceAll(CUSTOM_SITE_BASE,siteBaseForOrigin(origin));
+}
 
 // Verified titles from the two clean Atlas volumes and the 88-item
 // episteme register. Stable IDs are kept for the source-issue engine,
@@ -1272,7 +1285,7 @@ function sourceLabel(filename) {
     .replace(/\s+\d{2}\.\d{2}\.\d{4}$/u,"")
     .replace(/\s+\d+\.\d+(?:\s+(?:повна|канон))?$/iu,"").trim());
 }
-const contactLinkPattern = /\[[^\]\n]+\]\(https:\/\/andrew-hvc\.github\.io\/author-resource\/(?:[^)\n]*#(?:participate|cooperation))\)/iu;
+const contactLinkPattern = /\[[^\]\n]+\]\(https:\/\/(?:andrew-hvc\.github\.io\/author-resource\/|archeonomus\.systems\/)(?:[^)\n]*#(?:participate|cooperation))\)/iu;
 function stripDuplicateContact(answer) {
   // Remove only a self-contained invitation or the invitation suffix of a
   // paragraph. Preserve substantive content, including answers about roles.
@@ -1293,8 +1306,9 @@ function stripDuplicateContact(answer) {
 export default {
   async fetch(request, env, ctx) {
     const origin = request.headers.get("Origin");
+    const siteBase = siteBaseForOrigin(origin);
     const cors = {
-      "Access-Control-Allow-Origin": SITE_ORIGIN,
+      "Access-Control-Allow-Origin": SITE_ORIGINS.has(origin) ? origin : LEGACY_SITE_ORIGIN,
       "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
       "Access-Control-Allow-Headers": "Content-Type, Authorization",
       "Cache-Control": "no-store",
@@ -1303,6 +1317,7 @@ export default {
     let auditContext = null;
     let apiUsage = null;
     const json = (body, status = 200) => {
+      if (body && typeof body.answer === "string") body.answer = siteLinksForOrigin(body.answer, origin);
       if (status === 200 && body && typeof body.answer === "string" && auditContext) {
         const answerId = crypto.randomUUID();
         body.answer_id = answerId;
@@ -1321,7 +1336,7 @@ export default {
       });
     };
 
-    if (origin && origin !== SITE_ORIGIN)
+    if (origin && !SITE_ORIGINS.has(origin))
       return new Response("Origin not allowed", { status: 403 });
 
     if (request.method === "OPTIONS")
@@ -3117,7 +3132,7 @@ export default {
         "впорядкованості (КЛВ/H)»; МС-046 «Фізична основа вартості " +
         "в Моделі середовища». Відрізни стимул КЛВ від реалізації вартості.]"
       : "";
-    const focusObject=await resolveOracleFocus(body?.focus_context);
+    const focusObject=await resolveOracleFocus(body?.focus_context, siteBase);
     const focusText=focusObject ? "\n\n[КОНТЕКСТ ОБРАНОГО ІНФОРМАЦІЙНОГО ОБ'ЄКТА. " +
       "Тип: " + (focusObject.type==="graphic"?"паспорт графічного матеріалу":"текстовий розділ") +
       "; ID: " + focusObject.id + "; назва: " + focusObject.title + ". " +
@@ -3151,7 +3166,7 @@ export default {
         },
         body: JSON.stringify(oracleRequestPayload = {
           model: "gpt-6-luna",
-          instructions,
+          instructions: siteLinksForOrigin(instructions, origin),
           input: [...history.map(x => ({ role: x.role, content: x.content })),
             { role: "user", content: queryForModel }],
           // Let the Oracle consult its source corpus even in open dialogue.
