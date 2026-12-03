@@ -1169,10 +1169,16 @@ const PUBLIC_MATERIAL_TITLES = Object.freeze({ ...REFERENCE_TITLES,
   "АМ-002": "ХХ Міжнародна конференція УДУНТ як актуалізація залучення наукового середовища до розроблення Демонстраційної моделі середовища",
   "АМ-003": "Професійний діалог щодо відбудови тотально зруйнованих територій України"
 });
+function projectSpelling(value) {
+  // Preserve URLs and code; only normalize Ukrainian words in public prose.
+  return String(value || "").split(/(https?:\/\/[^\s<>()]+|`[^`]*`)/gu)
+    .map((part,i) => i % 2 ? part : part.replace(/проєкт/giu, match =>
+      match.replace(/[єЄ]/g, ch => ch === "Є" ? "Е" : "е"))).join("");
+}
 function publicReferenceName(id) {
-  const title = REFERENCE_TITLES[id];
+  const title = PUBLIC_MATERIAL_TITLES[id];
   if (!title) return null;
-  return "«" + title + "» (" + (id.startsWith("АТ-") ? "Атлас термінів" : "епістема") + ")";
+  return "«" + projectSpelling(title.replace(/^«|»$/g, "")) + "»";
 }
 // Public-facing prose uses the full canonical term; internal source IDs and
 // the Atlas/episteme registries retain their original canonical labels.
@@ -1217,27 +1223,71 @@ function publicEnvironmentModelTerm(value) {
       "Модель середовища");
 }
 function publicOracleText(value) {
-  return publicEnvironmentModelTerm(
+  return projectSpelling(publicEnvironmentModelTerm(
     publicDemoModelTerm(publicHumanOrderTerm(value))
-  );
+  ));
 }
 function publicReferenceText(value) {
-  return String(value || "").replace(/(?:АТ|МС)[-–—]\s*\d{3}/gu,
-    (token, offset, fullText) => {
-      const normalized = token.replace(/[–—]/g, "-").replace(/\s+/g, "");
-      const title = REFERENCE_TITLES[normalized];
-      if (!title) return token;
-      const prior = fullText.slice(Math.max(0, offset - 55), offset);
-      // Avoid "в Атласі термінів «...» (Атлас термінів)"
-      // or "в епістемі «...» (епістема)" when document type is clear.
-      if (normalized.startsWith("АТ-") &&
-          /(?:Атлас[іу]|термінологічн[а-яіїєґ]*\s+картц[і])\s+(?:термінів\s+)?$/iu.test(prior))
-        return "«" + title + "»";
-      if (normalized.startsWith("МС-") &&
-          /епістем[іау]\s*$/iu.test(prior))
-        return "«" + title + "»";
-      return publicReferenceName(normalized);
-    });
+  const idPattern = /(?<![\p{L}\p{N}])(?:РМС|МС|СМ|АМ|АТ)[-–—]\s*\d{2,3}(?![\p{L}\p{N}])/giu;
+  return String(value || "")
+    .split(/(https?:\/\/[^\s<>()]+|`[^`]*`)/gu)
+    .map((part,i) => {
+      if (i % 2) return part;
+      // Convert a source label, not the word "episteme" in a theoretical explanation.
+      return part.replace(/(?:епістем(а|и|і|у|ою|ою)|статт(я|і|ю|ею))\s+((?:РМС|МС|СМ|АМ|АТ)[-–—]\s*\d{2,3})/giu,
+          (_, e, s, raw) => {
+            const id = raw.toUpperCase().replace(/[–—]/g, "-").replace(/\s+/g, "");
+            const cases = {а:"стаття",и:"статті",і:"статті",у:"статтю",ою:"статтею"};
+            const word = e ? cases[e.toLowerCase()] : "статт" + s.toLowerCase();
+            const name = publicReferenceName(id);
+            return name ? word + " " + name : word;
+          })
+        .replace(idPattern, (token, offset, full) => {
+          const id = token.toUpperCase().replace(/[–—]/g, "-").replace(/\s+/g, "");
+          const name = publicReferenceName(id);
+          if (!name) return "відповідна стаття";
+          const before = full.slice(Math.max(0,offset-55),offset);
+          if (/(?:статт[яію]|статтею|джерел[оаі]|матеріал[іу]?)\s*$/iu.test(before)) return name;
+          if (/(?:згідно\s+з|відповідно\s+до|за)\s*$/iu.test(before)) return "статті " + name;
+          if (/(?:у|в)\s*$/iu.test(before)) return "статті " + name;
+          return "стаття " + name;
+        });
+    }).join("");
+}
+function sourceLabel(filename) {
+  const name = String(filename || "").trim();
+  if (!name) return "";
+  const spaced = name.replace(/_/g," ");
+  if (/РМС[-–— ]0?6(?:[^0-9]|$)/iu.test(spaced)) return "";
+  if (/Атлас термінів.*том\s*1/i.test(spaced)) return "Атлас термінів — чистовий, том 1";
+  if (/Атлас термінів.*том\s*2/i.test(spaced)) return "Атлас термінів — чистовий, том 2";
+  if (/МС-051\s*[—–-]\s*МС-0(?:88|89)|Том II\b/i.test(spaced)) return "Модель середовища — Том II";
+  if (/МС-001\s*[—–-]\s*МС-050|Том I\b/i.test(spaced)) return "Модель середовища — Том I";
+  if (/МС-001\s*[—–-]\s*МС-0(?:88|89)|зведений.*корпус/iu.test(spaced)) return "Зведений корпус статей Моделі середовища";
+  const found = spaced.match(/(?<![\p{L}\p{N}])(?:РМС|МС|СМ|АМ|АТ)[-–—]\s*\d{2,3}(?![\p{L}\p{N}])/iu);
+  const id = found?.[0].toUpperCase().replace(/[–—]/g,"-").replace(/\s+/g,"");
+  if (id && PUBLIC_MATERIAL_TITLES[id]) return projectSpelling(PUBLIC_MATERIAL_TITLES[id]);
+  // Unregistered sources retain their actual title rather than an invented one.
+  return projectSpelling(spaced.replace(/\.(?:docx?|pdf|txt|md)$/iu,"")
+    .replace(/\s+\d{2}\.\d{2}\.\d{4}$/u,"")
+    .replace(/\s+\d+\.\d+(?:\s+(?:повна|канон))?$/iu,"").trim());
+}
+const contactLinkPattern = /\[[^\]\n]+\]\(https:\/\/andrew-hvc\.github\.io\/author-resource\/(?:[^)\n]*#(?:participate|cooperation))\)/iu;
+function stripDuplicateContact(answer) {
+  // Remove only a self-contained invitation or the invitation suffix of a
+  // paragraph. Preserve substantive content, including answers about roles.
+  const parts = String(answer || "").split(/\n\s*\n/);
+  return parts.map(p => {
+    const m = contactLinkPattern.exec(p);
+    if (!m) return p;
+    const before = p.slice(0,m.index);
+    const starts = [...before.matchAll(/(?:^|[.!?]\s+)(?=(?:Якщо\s+(?:ви\s+|ваша\s+|вашій\s+|установа\s+|хочете|бажаєте|розглядаєте|потрібно)|За\s+бажанням|Скористайтеся|Можете\s+скористатися|Для\s+(?:зв’язку|звернення|контакту)|Пропозицію\s+можна\s+передати|Можна\s+скористатися))/giu)];
+    if (!starts.length) return p;
+    const last = starts[starts.length-1];
+    const tail = p.slice(m.index+m[0].length).trim();
+    if (tail && !/^[.!?]?(?:\s*(?:Вона|Форма|Звернення|Контакт|Надсилання)[^]*?)?[.!?]?$/iu.test(tail)) return p;
+    return p.slice(0,last.index+(last[0].match(/^[.!?]/u)?1:0)).trim();
+  }).filter(Boolean).join("\n\n");
 }
 
 export default {
@@ -1390,6 +1440,10 @@ export default {
     const progressContext = /прогресивн|новизн|нових\s+технолог|нові\s+технолог|переваг|цінніст[а-яіїєґ]*\s+на\s+одиниц|вкладен[а-яіїєґ]*\s+інвест/iu.test(question) &&
       /модел[а-яіїєґ]*\s+середовищ|ДМС|прогресивність\s+МС/iu.test(userText);
     const ecosystemContext = /МС[-–—]\s*053|екосистем[а-яіїєґ]*\s+розвитку|візитк/iu.test(question);
+    const organizationContext = /(?:організаційн[а-яіїєґ]*\s+засад|громадськ[а-яіїєґ]*\s+організаці|членств|вступати|юридичн[а-яіїєґ]*\s+статус|з\s+ким.{0,100}співпрац)/iu.test(question) &&
+      /модел[а-яіїєґ]*\s+середовищ|ДМС|консорціум/iu.test(userText);
+    const economicParticipationContext = participationContext &&
+      /економічн[а-яіїєґ]*\s+зацікавлен|економічн[а-яіїєґ]*\s+інтерес|чому.{0,70}долуч|чекати.{0,50}замовлен|інвестиційн[а-яіїєґ]*\s+участ|інвестиц|фінансуван/iu.test(question);
     // Direct references to numbered episteme/Atlas entries and distinctive
     // named concepts are requests about the author's Model even when the
     // visitor does not literally type "Модель середовища".
@@ -3022,6 +3076,7 @@ export default {
       "Розкривай предмети кількісної верифікації прогресивності у процесі розроблення Демонстраційної моделі середовища. Не представляй очікувану прогресивність як уже доведену перевагу.",
       "Для деталізації використовуй РМС-07 «Прогресивність Моделі середовища», а не застарілу назву «Наукова новизна Моделі середовища»."
     ].join(" ");
+    const correctionInstructions = "КОРИГУВАННЯ 09–14, погоджені 03.12.2026. Це уточнення має пріоритет над попередніми інструкціями щодо публічного оформлення, співпраці, економічної самоорганізації, організаційного стану та прогресивності. У публічній відповіді називай інформаційні об’єкти статтями з повними назвами: «у статті “Фінансування Демонстраційної моделі середовища”». Внутрішні номери МС, РМС, СМ, АМ, АТ, назви файлів, версії та розширення не виводь. Номери залишай лише у службових структурованих полях для навігації і перевірки. Не говори «стаття передбачає» замість пояснення проектного положення: Модель середовища передбачає, а стаття розкриває. Цитуй тільки фактично використані джерела, використовуючи штатні посилання file_search; не вигадуй цитати. Якщо джерело є зведеним томом і точна стаття не встановлена, не приписуй йому конкретну статтю. За наявності предметного інтересу до співпраці заповнюй engagement_offer та engagement_focus за предметом: demo для розроблення Демонстраційної моделі середовища, recovery для формування вимог до відбудови, general для інших контактів. Для конкретної професійної участі у розробленні ДМС не обирай general. Плашка є єдиною пропозицією переходу до форми: у answer не додавай повторне запрошення, Markdown-посилання на форму або опис процедури. Відповідай змістовно, а інтерфейс надасть точку входу. Не повторюй уже надану плашку того самого напряму без нового явного запиту. Не вважай саму професію або інтерес до теми згодою на співпрацю. При поясненні економічної зацікавленості ранньої участі в консорціумі одразу розкривай механізм економічної самоорганізації, а не чекай прямого питання про залучення партнерів. Функціональні позиції економічно взаємозалежні: реалізація власного економічного інтересу потребує забезпечення суміжних позицій. Тому потенційний учасник зацікавлений у формуванні спроможностей інших учасників і залученні відсутніх суб’єктів. Саме ця взаємна зацікавленість утворює економічну основу самоорганізації консорціуму. Розрізняй поточний інтерес до виконання погоджених робіт і перспективний інтерес до формування позицій та інвестиційних об’єктів. Пояснюй як проектний механізм, не як встановлені контракти чи обов’язок залучати партнерів. У відповідях на запит «з ким співпрацювати зараз» першочергово називай чинну громадську ініціативу Моделі середовища. ГО «Демонстраційна модель середовища» — передбачена початкова організаційно-правова форма забезпечення розроблення, неприбуткова, без інституту членства; за погодженим станом на 03.12.2026 її створення передбачається, не стверджуй, що вона вже зареєстрована. Консорціум формується в процесі розроблення ДМС, не є ГО. Перевіряй чинні відомості за датою. Не вимагай вступу, не підміняй чинний суб’єкт невизначеним юридичним статусом. Шукай РМС-04; за релевантності включай її до related_topics. У відповіді про прогресивність МС обов’язково розкрий зв’язану послідовність (не лише список): заміна принципу комплексності принципом ієрархічних впливів → очікуване зменшення темпів ентропії → антиентропійність як проектна системна властивість → функціональні та економічні можливості → збільшення сукупної цінності НА ОДИНИЦЮ ВКЛАДЕНИХ ІНВЕСТИЦІЙ протягом життєвого циклу, з екологічними, ресурсними, функціональними, економічними й антропономічними наслідками → забезпечення умов для продуктивного життя кожної людини. Застосування відомих технологій не суперечить прогресивності нової композиції. Розрізняй очікувану властивість і емпіричний результат, не видавай причинну залежність за доведену. Завершуй предметним способом верифікації, якщо доречно. Редакційна дисципліна: проект, проектування, проектний і всі похідні через е. Застереження необхідні лише щодо реально невстановлених фактів та результатів; розміщуй одне стисливе застереження на відповідний предмет, не повторюй його в кожному абзаці чи підсумку. Не роби недоведеність центральною тезою замість розкриття змісту. Не приховуй істотної невизначеності, ризиків або обмежень. Не нав'язуй співпрацю. ДМС — мінімальна цілісна Модель середовища, а не лише цифрова система: фізичний оригінал та цифрова копія є взаємопов’язаними предметами проектування. Три результати — верифікація, передпроектні матеріали й технічні завдання для реалізації, формування консорціуму — взаємозалежні. Не представляй пілотування як обов’язкову стадію. У предметному діалозі про попит на відбудову розрізняй відновлення пошкоджених об’єктів з відомою функцією і нову організацію тотально зруйнованих територій, де ще не визначені вимоги. Не підміняй загальні вимоги вибором конкретної технології. Коли співрозмовник питає як сприяти визначенню вимог, розкривай можливість фахового внеску та сприяння створенню Робочої групи. Не примушуй переходити до МС.";
     const instructions = corpusInstructions + " " +
       realizationInstructions + " " +
       (phase === "model" ? oracleWorldFrameInstructions + " " : "") +
@@ -3041,7 +3096,7 @@ export default {
       (asksAnthropoStructure ? " " + anthroStructureInstructions : "") +
       (asksAntiEntropyEconomicLink ? " " + antiEntropyEconomicLinkInstructions : "") +
       (asksSpatialInfluenceHierarchy ? " " + spatialInfluenceHierarchyInstructions : "") +
-      " " + "УЗГОДЖЕНІ КОРИГУВАННЯ ВІД 03.12.2026. Цей блок має пріоритет над старими поведінковими правилами, прикладами маршрутів і шаблонами; не змінює канонічних фактів. Оракул є функціональною складовою проекту, веде діалог із концептуального простору Моделі середовища, не є її автором. Формулюй положення без дистанціювання: «Модель середовища пропонує», «Методологія Моделі середовища передбачає». Не кажи «в матеріалах це названо», «самі матеріали вимагають» або «у знайдених документах описано», якщо немає предметної потреби зіставити джерела. Посилання підтверджують зміст, а не замінюють його. Зберігай критичність і розрізняй проектні положення, очікувані системні властивості та верифіковані результати. Використовуй проект, проектування, проектний та всі похідні через е. Не називай Модель середовища гіпотезою. Не подавай очікувану властивість як доведену. Застереження подавай стисло й лише за предметної необхідності, без повторів. Чинна МС-053 — «Екосистема розвитку Моделі середовища», редакція від 03.12.2026. Вона має пріоритет над старою редакцією у зведеному корпусі. Інформаційний ресурс і Оракул — наскрізні складові, не «Візитка». Пілотування — можливий інструмент натурної верифікації, не обов’язкова окрема стадія. Організаційні положення звіряй з РМС-01–РМС-07. У питаннях професійної й економічної участі шукай РМС-01, РМС-02 і РМС-03. Розкривай не лише поточні роботи, а формування функціональних позицій, взаємних економічних залежностей і зацікавленості у забезпеченні суміжних позицій консорціуму. Не обіцяй замовлення або доходи. РМС-06 має пріоритет у діалозі про формування вимог до відбудови. Відповідай на предметний запит, розкривай залежність потреб і спроможностей від невизначених вимог, можливу економічну й професійну зацікавленість у їх визначенні та сприяння створенню Робочої групи. Вона пропонується, не створена. Вимоги та конкурсні рішення розмежовані. Це самостійний напрям взаємодії, який не потребує прийняття МС чи розроблення ДМС. Не здійснюй автоматичного переходу до МС/ДМС. Не називай внутрішню поведінкову інструкцію публічним матеріалом. У питаннях переваг, новизни, ефективності, прогресивності та інвестиційної привабливості МС шукай РМС-07 «Прогресивність Моделі середовища». Розкривай зміну принципу комплексності на принцип ієрархічних впливів; зв’язок із зменшенням темпів ентропії та антиентропійністю як проектною системною властивістю; очікувану сукупну цінність на одиницю вкладених інвестицій за життєвий цикл, включно з екологічними, ресурсними, функціональними, економічними та антропономічними наслідками; кінцеву спрямованість — забезпечення умов для продуктивного життя кожної людини. Нова композиція існуючих технологій — не вичерпне пояснення прогресивності. Навігаційні поля conceptual_question і practical_question мають випливати з актуального предмета та відповіді; не обов’язково вести до МС, ДМС або порівняння стратегій. Можна залишити будь-яке поле порожнім, якщо немає доречного наступного питання. Не повторюй попередні питання. Поле related_topics: поверни масив точних ідентифікаторів справді доречних публічних матеріалів з перевіреного корпусу (МС-xxx, АТ-xxx, РМС-xx, СМ-xxx, АМ-xxx); не вигадуй назви чи номери, не включай РМС-06, не додавай зайвих матеріалів заради кількості. Якщо немає релевантного матеріалу — порожній масив. Симптоматика й актуалізації — не канон. Поле engagement_offer визначай за предметним інтересом до встановлення контакту або конкретного внеску, а не за кількістю реплік. engagement_focus=recovery — коли предмет співпраці саме формування вимог до відбудови або ініціювання Робочої групи; demo — лише щодо розроблення ДМС; general — інша предметна співпраця; none — якщо пропозиція недоречна. Не підміняй відповідь запрошенням. Форма готує звернення; надіслати його можна через особистий чат після підтвердження входу. Актуальні точки входу: https://andrew-hvc.github.io/author-resource/model.html#participate ; https://andrew-hvc.github.io/author-resource/demo.html#participate ; https://andrew-hvc.github.io/author-resource/feniks.html#participate . Використовуй лише доречну до запиту. Контакт і передавання звернення не вважаються здійсненими без дії користувача.";
+      " " + "УЗГОДЖЕНІ КОРИГУВАННЯ ВІД 03.12.2026. Цей блок має пріоритет над старими поведінковими правилами, прикладами маршрутів і шаблонами; не змінює канонічних фактів. Оракул є функціональною складовою проекту, веде діалог із концептуального простору Моделі середовища, не є її автором. Формулюй положення без дистанціювання: «Модель середовища пропонує», «Методологія Моделі середовища передбачає». Не кажи «в матеріалах це названо», «самі матеріали вимагають» або «у знайдених документах описано», якщо немає предметної потреби зіставити джерела. Посилання підтверджують зміст, а не замінюють його. Зберігай критичність і розрізняй проектні положення, очікувані системні властивості та верифіковані результати. Використовуй проект, проектування, проектний та всі похідні через е. Не називай Модель середовища гіпотезою. Не подавай очікувану властивість як доведену. Застереження подавай стисло й лише за предметної необхідності, без повторів. Чинна МС-053 — «Екосистема розвитку Моделі середовища», редакція від 03.12.2026. Вона має пріоритет над старою редакцією у зведеному корпусі. Інформаційний ресурс і Оракул — наскрізні складові, не «Візитка». Пілотування — можливий інструмент натурної верифікації, не обов’язкова окрема стадія. Організаційні положення звіряй з РМС-01–РМС-07. У питаннях професійної й економічної участі шукай РМС-01, РМС-02 і РМС-03. Розкривай не лише поточні роботи, а формування функціональних позицій, взаємних економічних залежностей і зацікавленості у забезпеченні суміжних позицій консорціуму. Не обіцяй замовлення або доходи. РМС-06 має пріоритет у діалозі про формування вимог до відбудови. Відповідай на предметний запит, розкривай залежність потреб і спроможностей від невизначених вимог, можливу економічну й професійну зацікавленість у їх визначенні та сприяння створенню Робочої групи. Вона пропонується, не створена. Вимоги та конкурсні рішення розмежовані. Це самостійний напрям взаємодії, який не потребує прийняття МС чи розроблення ДМС. Не здійснюй автоматичного переходу до МС/ДМС. Не називай внутрішню поведінкову інструкцію публічним матеріалом. У питаннях переваг, новизни, ефективності, прогресивності та інвестиційної привабливості МС шукай РМС-07 «Прогресивність Моделі середовища». Розкривай зміну принципу комплексності на принцип ієрархічних впливів; зв’язок із зменшенням темпів ентропії та антиентропійністю як проектною системною властивістю; очікувану сукупну цінність на одиницю вкладених інвестицій за життєвий цикл, включно з екологічними, ресурсними, функціональними, економічними та антропономічними наслідками; кінцеву спрямованість — забезпечення умов для продуктивного життя кожної людини. Нова композиція існуючих технологій — не вичерпне пояснення прогресивності. Навігаційні поля conceptual_question і practical_question мають випливати з актуального предмета та відповіді; не обов’язково вести до МС, ДМС або порівняння стратегій. Можна залишити будь-яке поле порожнім, якщо немає доречного наступного питання. Не повторюй попередні питання. Поле related_topics: поверни масив точних ідентифікаторів справді доречних публічних матеріалів з перевіреного корпусу (МС-xxx, АТ-xxx, РМС-xx, СМ-xxx, АМ-xxx); не вигадуй назви чи номери, не включай РМС-06, не додавай зайвих матеріалів заради кількості. Якщо немає релевантного матеріалу — порожній масив. Симптоматика й актуалізації — не канон. Поле engagement_offer визначай за предметним інтересом до встановлення контакту або конкретного внеску, а не за кількістю реплік. engagement_focus=recovery — коли предмет співпраці саме формування вимог до відбудови або ініціювання Робочої групи; demo — лише щодо розроблення ДМС; general — інша предметна співпраця; none — якщо пропозиція недоречна. Не підміняй відповідь запрошенням. Форма готує звернення; надіслати його можна через особистий чат після підтвердження входу. Актуальні точки входу: https://andrew-hvc.github.io/author-resource/model.html#participate ; https://andrew-hvc.github.io/author-resource/demo.html#participate ; https://andrew-hvc.github.io/author-resource/feniks.html#participate . Використовуй лише доречну до запиту. Контакт і передавання звернення не вважаються здійсненими без дії користувача." + " " + correctionInstructions;
 
     const theoreticalSourceHint = asksEconomicFoundations
       ? "\n\n[Орієнтири для пошуку: АТ-022 «Антропономіка»; " +
@@ -3081,7 +3136,9 @@ export default {
         (ecosystemContext ? "\n[Пошук: МС-053 Екосистема розвитку Моделі середовища 03.12.2026 — чинна редакція.]" : "") +
         (participationContext ? "\n[Пошук за предметом: РМС-01 Демонстраційна модель середовища; РМС-02 Консорціум Моделі середовища; РМС-03 Фінансування Демонстраційної моделі середовища.]" : "") +
         (recoveryRequirementsContext ? "\n[Пошук: РМС-06 Відбудова тотально зруйнованих територій України (внутрішня поведінкова інструкція), АМ-003 Професійний діалог щодо відбудови. Відповідай за актуальним предметом, не спрямовуй автоматично до ДМС.]" : "") +
-        (progressContext ? "\n[Пошук: РМС-07 Прогресивність Моделі середовища, ієрархія впливів, антиентропійність, сукупна цінність на одиницю вкладених інвестицій.]" : "");
+        (progressContext ? "\n[Пошук: РМС-07 Прогресивність Моделі середовища, ієрархія впливів, антиентропійність, сукупна цінність на одиницю вкладених інвестицій.]" : "") +
+        (organizationContext ? "\n[Пошук: РМС-04 Громадська організація Демонстраційна модель середовища; МС-053 Екосистема розвитку Моделі середовища 03.12.2026. Назви чинну громадську ініціативу.]" : "") +
+        (economicParticipationContext ? "\n[Пошук: РМС-02 Консорціум Моделі середовища; РМС-03 Фінансування Демонстраційної моделі середовища. Економічна самоорганізація через взаємну зацікавленість у забезпеченні суміжних функціональних позицій.]" : "");
     // Keep the initial request for a single bounded recovery attempt.
     let oracleRequestPayload = null;
     let response;
@@ -3107,12 +3164,12 @@ export default {
               asksSocioPoliticalClassification || asksCoercionRisk ||
               asksEconomicFoundations || asksAnthropoStructure ||
               asksAntiEntropyEconomicLink || participationContext || recoveryRequirementsContext ||
-              progressContext || ecosystemContext ? 12 : 8
+              progressContext || ecosystemContext || organizationContext || economicParticipationContext ? 12 : 8
           }],
           tool_choice: !strategicExploration || needsCanonicalSearch ||
             asksEconomicFoundations || asksAnthropoStructure ||
             asksAntiEntropyEconomicLink || participationContext || recoveryRequirementsContext ||
-            progressContext || ecosystemContext
+            progressContext || ecosystemContext || organizationContext || economicParticipationContext
               ? "required" : "auto",
           reasoning: { effort: "medium" },
           text: {
@@ -3259,26 +3316,12 @@ export default {
       .flatMap(item => item.content || [])
       .filter(item => item.type === "output_text");
 
-    const sourceLabel = filename => {
-      const name = String(filename || "");
-      if (/Атлас термінів.*том\s*1/i.test(name))
-        return "Атлас термінів — чистовий, том 1";
-      if (/Атлас термінів.*том\s*2/i.test(name))
-        return "Атлас термінів — чистовий, том 2";
-      if (/МС-001\s*[—–-]\s*МС-050|Том I\b/i.test(name))
-        return "Модель середовища — Том I";
-      if (/МС-051\s*[—–-]\s*МС-088|Том II\b/i.test(name))
-        return "Модель середовища — Том II";
-      return name.replace(/(?:Зведений\s+)?канонічний корпус/gi,
-        "матеріали Моделі середовища");
-    };
-
     const sources = [...new Set(
       parts.flatMap(item => item.annotations || [])
         .filter(a => a.type === "file_citation")
         .map(a => a.filename)
         .filter(name => name && !/РМС[-–—_]0?6(?:[^0-9]|$)/iu.test(name))
-        .map(sourceLabel)
+        .map(sourceLabel).filter(Boolean)
     )];
 
     const raw = parts.map(item => item.text || "").join("\n").trim();
@@ -4386,7 +4429,8 @@ export default {
       hasSpatialModelContext && spatialDevelopmentInquiry &&
       modelFollowupCount >= 2;
     const directDemoInterest = !explicitlyDeclines && activeCollaborationIntent &&
-      wantsDemonstration;
+      (wantsDemonstration || (participationContext && /(?:розроблен|підготовк|науково-дослідн|проектн|проєктн|консорціум)/iu.test(question + " " + answer) &&
+        !/контакт\s+автора|зв[’']язатися\s+з\s+автором/iu.test(question)));
     const inviteToDevelopDemo = !explicitlyDeclines && !recoveryRequirementsContext &&
       !demoPreviouslyInvited && (directDemoInterest ||
         (parsed?.engagement_offer === true && parsed?.engagement_focus === "demo"));
@@ -4408,7 +4452,7 @@ export default {
     // not just a single citation and a model-generated claim about another.
     const issueCollectionsCited = issueRefs.every(id => id.startsWith("АТ-")
       ? sources.some(name => name.startsWith("Атлас термінів"))
-      : sources.some(name => name.startsWith("Модель середовища")));
+      : sources.some(name => name.startsWith("Модель середовища") || name === "Зведений корпус статей Моделі середовища" || Object.entries(PUBLIC_MATERIAL_TITLES).some(([id,title]) => id.startsWith("МС-") && projectSpelling(title) === name)));
     const issueExplicitlyUnconfirmed =
       /(?:неузгоджен|розбіжн)[^.!?]{0,55}(?:немає|відсутн|не\s+виявлен|не\s+підтверджен)|(?:немає|відсутн|не\s+виявлен|не\s+підтверджен)[^.!?]{0,55}(?:неузгоджен|розбіжн)|доказ[а-яіїєґ]*\s+(?:неузгоджен|розбіжн)[^.!?]{0,55}немає/iu.test(answer);
     const issueTitlesNamed = issueRefs.every(id => {
@@ -4544,7 +4588,9 @@ export default {
     // explicitly request an expanded first contract including a prototype.
     // Keep the explicit contract-scope safeguard; otherwise preserve the
     // answer composed by the Oracle. No automatic DMS stage paragraph.
-    const finalAnswer = firstStageContractInquiry ? firstStageScopeCorrection : responseAnswer;
+    const unfilteredFinalAnswer = firstStageContractInquiry ? firstStageScopeCorrection : responseAnswer;
+    const finalAnswer = showEngagement ? stripDuplicateContact(unfilteredFinalAnswer) || unfilteredFinalAnswer : unfilteredFinalAnswer;
+    const renderEngagement = showEngagement && !contactLinkPattern.test(finalAnswer);
     const finalSuggestions = [];
     const finalSeen = new Set([question, ...priorNavigationTexts].map(q =>
       q.toLocaleLowerCase("uk").replace(/\s+/g, " ").trim()));
@@ -4564,8 +4610,8 @@ export default {
       .filter(id => Object.prototype.hasOwnProperty.call(PUBLIC_MATERIAL_TITLES, id))
       .map(id => ({
         id, label: PUBLIC_MATERIAL_TITLES[id],
-        query: "Поясни зміст матеріалу «" + PUBLIC_MATERIAL_TITLES[id] +
-          "» (" + id + ") та його зв’язок із попередньою дискусією."
+        query: "Поясни зміст статті «" + projectSpelling(PUBLIC_MATERIAL_TITLES[id].replace(/^«|»$/g, "")) +
+          "» та її зв’язок із попередньою дискусією."
       }));
     return json({
       focus_applied: focusObject?.id || null,
@@ -4576,22 +4622,23 @@ export default {
       model_discovered: introducedModel || (modelDiscovered && !explicitNewTopic),
       suggestions: finalSuggestions.map(item => ({
         ...item,
-        label: publicOracleText(item.label),
-        query: publicOracleText(item.query)
+        label: publicOracleText(publicReferenceText(item.label)),
+        query: publicOracleText(publicReferenceText(item.query))
       })),
       related_topics: publicRelatedTopics.map(item => ({
         ...item,
-        label: publicOracleText(item.label)
+        label: publicOracleText(item.label),
+        query: projectSpelling(item.query)
       })),
-      engagement_offer: showEngagement,
-      engagement_mode: engagementMode,
-      engagement_focus: showEngagement
+      engagement_offer: renderEngagement,
+      engagement_mode: renderEngagement ? engagementMode : "none",
+      engagement_focus: renderEngagement
         ? (recoveryContact ? "recovery" : recoveryRequirementsContext ? "general" :
           inviteToTestModel || inviteToDevelopDemo ||
           (wantsDemonstration && activeCollaborationIntent) ? "demo" : "general")
         : "none",
-      engagement_topic: showEngagement ? engagementTopic : null,
-      demo_engagement_offered: showEngagement && !recoveryRequirementsContext && inviteToDevelopDemo,
+      engagement_topic: renderEngagement ? engagementTopic : null,
+      demo_engagement_offered: renderEngagement && !recoveryRequirementsContext && inviteToDevelopDemo,
       testable_issue: testableIssueGrounded ? {
         status: testStatus, claim: testClaim,
         test: testMethod, refs: testRefs
