@@ -1114,7 +1114,7 @@ const REFERENCE_TITLES = Object.freeze({
   "МС-050": "Цифрове управління виробничими ланцюгами",
   "МС-051": "Проєкт «Фенікс»",
   "МС-052": "Відновлення України після війни: масштаб, міжнародна рамка та відповідність Просторової моделі середовища",
-  "МС-053": "Екосистема розвитку Моделі: Візитка → професійна перевірка → демонстраційна модель → пілот → масштабування",
+  "МС-053": "Екосистема розвитку Моделі середовища",
   "МС-054": "Цілісна Модель середовища",
   "МС-055": "Модель середовища як спільний предмет для галузей",
   "МС-056": "Інвестиційне середовище як екосистема",
@@ -1150,6 +1150,24 @@ const REFERENCE_TITLES = Object.freeze({
   "МС-086": "Простежуване походження економічного результату",
   "МС-087": "Приватність персонального домену та верифікація без розкриття даних",
   "МС-088": "Стандарти сумісності Нової композиції технологій"
+});
+// Public corpus navigation excludes the internal RМС-06 behavior instruction.
+const PUBLIC_MATERIAL_TITLES = Object.freeze({ ...REFERENCE_TITLES,
+  "РМС-01": "Демонстраційна модель середовища",
+  "РМС-02": "Консорціум Моделі середовища",
+  "РМС-03": "Фінансування Демонстраційної моделі середовища",
+  "РМС-04": "Громадська організація «Демонстраційна модель середовища»",
+  "РМС-05": "«Фенікс»",
+  "РМС-07": "Прогресивність Моделі середовища",
+  "СМ-001": "Деградація лінійних сіл уздовж транспортних артерій",
+  "СМ-002": "Київ: фактична конструкція керування та самовідтворення деградації",
+  "СМ-003": "Структурно-функціональна невідповідність суспільної діяльності та економічних очікувань",
+  "СМ-004": "Передумови зміни агротехнологічної парадигми",
+  "СМ-005": "Актуалізація відбудови України на нових принципах",
+  "СМ-006": "Методологічні обмеження існуючих принципів керування територіальними громадами",
+  "АМ-001": "ISTOTA — потенційна технологічна основа реалізації персонального самокерованого домену",
+  "АМ-002": "ХХ Міжнародна конференція УДУНТ як актуалізація залучення наукового середовища до розроблення Демонстраційної моделі середовища",
+  "АМ-003": "Професійний діалог щодо відбудови тотально зруйнованих територій України"
 });
 function publicReferenceName(id) {
   const title = REFERENCE_TITLES[id];
@@ -1361,6 +1379,17 @@ export default {
       ? body.navigation_route : null;
     const userTurns = history.filter(x => x.role === "user");
     const userText = [...userTurns.slice(-6).map(x => x.content), question].join(" ");
+    // Retrieval hints are not mandatory dialogue destinations. Resolve the
+    // visitor's latest question first, including references to prior turns.
+    const recoveryContext = /відбудов|повоєнн|тотальн[а-яіїєґ]*\s+зруйнован|відновлен[а-яіїєґ]*\s+територ/iu.test(userText);
+    const recoveryRequirementsContext = recoveryContext &&
+      /вимог|умов[а-яіїєґ]*\s+конкурс|робоч[а-яіїєґ]*\s+груп|виробнич[а-яіїєґ]*\s+потужност|потреб[а-яіїєґ]*\s+ринк|що\s+саме\s+буд|як.{0,35}сприяти|визначенн[яю].{0,40}(?:потреб|вимог)/iu.test(userText) &&
+      !/^(?:поясни|розкажи|що\s+таке).{0,45}(?:ДМС|демонстраційн[а-яіїєґ]*\s+модел|консорціум)/iu.test(question);
+    const participationContext = /консорціум|співпрац|долуч|функціональн[а-яіїєґ]*\s+позиці|економічн[а-яіїєґ]*\s+зацікавлен|інвестиційн[а-яіїєґ]*\s+участ|фінансуванн[яю].{0,60}(?:ДМС|розроблен)/iu.test(userText) &&
+      /модел[а-яіїєґ]*\s+середовищ|ДМС|консорціум|фенікс/iu.test(userText);
+    const progressContext = /прогресивн|новизн|нових\s+технолог|нові\s+технолог|переваг|цінніст[а-яіїєґ]*\s+на\s+одиниц|вкладен[а-яіїєґ]*\s+інвест/iu.test(question) &&
+      /модел[а-яіїєґ]*\s+середовищ|ДМС|прогресивність\s+МС/iu.test(userText);
+    const ecosystemContext = /МС[-–—]\s*053|екосистем[а-яіїєґ]*\s+розвитку|візитк/iu.test(question);
     // Direct references to numbered episteme/Atlas entries and distinctive
     // named concepts are requests about the author's Model even when the
     // visitor does not literally type "Модель середовища".
@@ -3018,7 +3047,8 @@ export default {
       (asksEconomicFoundations ? " " + economicFoundationInstructions : "") +
       (asksAnthropoStructure ? " " + anthroStructureInstructions : "") +
       (asksAntiEntropyEconomicLink ? " " + antiEntropyEconomicLinkInstructions : "") +
-      (asksSpatialInfluenceHierarchy ? " " + spatialInfluenceHierarchyInstructions : "");
+      (asksSpatialInfluenceHierarchy ? " " + spatialInfluenceHierarchyInstructions : "") +
+      " " + "УЗГОДЖЕНІ КОРИГУВАННЯ ВІД 03.12.2026. Цей блок має пріоритет над старими поведінковими правилами, прикладами маршрутів і шаблонами; не змінює канонічних фактів. Оракул є функціональною складовою проекту, веде діалог із концептуального простору Моделі середовища, не є її автором. Формулюй положення без дистанціювання: «Модель середовища пропонує», «Методологія Моделі середовища передбачає». Не кажи «в матеріалах це названо», «самі матеріали вимагають» або «у знайдених документах описано», якщо немає предметної потреби зіставити джерела. Посилання підтверджують зміст, а не замінюють його. Зберігай критичність і розрізняй проектні положення, очікувані системні властивості та верифіковані результати. Використовуй проект, проектування, проектний та всі похідні через е. Не називай Модель середовища гіпотезою. Не подавай очікувану властивість як доведену. Застереження подавай стисло й лише за предметної необхідності, без повторів. Чинна МС-053 — «Екосистема розвитку Моделі середовища», редакція від 03.12.2026. Вона має пріоритет над старою редакцією у зведеному корпусі. Інформаційний ресурс і Оракул — наскрізні складові, не «Візитка». Пілотування — можливий інструмент натурної верифікації, не обов’язкова окрема стадія. Організаційні положення звіряй з РМС-01–РМС-07. У питаннях професійної й економічної участі шукай РМС-01, РМС-02 і РМС-03. Розкривай не лише поточні роботи, а формування функціональних позицій, взаємних економічних залежностей і зацікавленості у забезпеченні суміжних позицій консорціуму. Не обіцяй замовлення або доходи. РМС-06 має пріоритет у діалозі про формування вимог до відбудови. Відповідай на предметний запит, розкривай залежність потреб і спроможностей від невизначених вимог, можливу економічну й професійну зацікавленість у їх визначенні та сприяння створенню Робочої групи. Вона пропонується, не створена. Вимоги та конкурсні рішення розмежовані. Це самостійний напрям взаємодії, який не потребує прийняття МС чи розроблення ДМС. Не здійснюй автоматичного переходу до МС/ДМС. Не називай внутрішню поведінкову інструкцію публічним матеріалом. У питаннях переваг, новизни, ефективності, прогресивності та інвестиційної привабливості МС шукай РМС-07 «Прогресивність Моделі середовища». Розкривай зміну принципу комплексності на принцип ієрархічних впливів; зв’язок із зменшенням темпів ентропії та антиентропійністю як проектною системною властивістю; очікувану сукупну цінність на одиницю вкладених інвестицій за життєвий цикл, включно з екологічними, ресурсними, функціональними, економічними та антропономічними наслідками; кінцеву спрямованість — забезпечення умов для продуктивного життя кожної людини. Нова композиція існуючих технологій — не вичерпне пояснення прогресивності. Навігаційні поля conceptual_question і practical_question мають випливати з актуального предмета та відповіді; не обов’язково вести до МС, ДМС або порівняння стратегій. Можна залишити будь-яке поле порожнім, якщо немає доречного наступного питання. Не повторюй попередні питання. Поле related_topics: поверни масив точних ідентифікаторів справді доречних публічних матеріалів з перевіреного корпусу (МС-xxx, АТ-xxx, РМС-xx, СМ-xxx, АМ-xxx); не вигадуй назви чи номери, не включай РМС-06, не додавай зайвих матеріалів заради кількості. Якщо немає релевантного матеріалу — порожній масив. Симптоматика й актуалізації — не канон. Поле engagement_offer визначай за предметним інтересом до встановлення контакту або конкретного внеску, а не за кількістю реплік. engagement_focus=recovery — коли предмет співпраці саме формування вимог до відбудови або ініціювання Робочої групи; demo — лише щодо розроблення ДМС; general — інша предметна співпраця; none — якщо пропозиція недоречна. Не підміняй відповідь запрошенням. Форма готує звернення; надіслати його можна через особистий чат після підтвердження входу. Актуальні точки входу: https://andrew-hvc.github.io/author-resource/model.html#participate ; https://andrew-hvc.github.io/author-resource/demo.html#participate ; https://andrew-hvc.github.io/author-resource/feniks.html#participate . Використовуй лише доречну до запиту. Контакт і передавання звернення не вважаються здійсненими без дії користувача.";
 
     const theoreticalSourceHint = asksEconomicFoundations
       ? "\n\n[Орієнтири для пошуку: АТ-022 «Антропономіка»; " +
@@ -3054,7 +3084,11 @@ export default {
         canonicalConceptRefs.map(([id,title]) => id + " «" + title + "»").join("; ") +
         ". Ця примітка лише уточнює зміст і не змінює запитання користувача.]"
       : question) + theoreticalSourceHint + anthroSourceHint +
-        antiEntropySourceHint + focusText;
+        antiEntropySourceHint + focusText +
+        (ecosystemContext ? "\n[Пошук: МС-053 Екосистема розвитку Моделі середовища 03.12.2026 — чинна редакція.]" : "") +
+        (participationContext ? "\n[Пошук за предметом: РМС-01 Демонстраційна модель середовища; РМС-02 Консорціум Моделі середовища; РМС-03 Фінансування Демонстраційної моделі середовища.]" : "") +
+        (recoveryRequirementsContext ? "\n[Пошук: РМС-06 Відбудова тотально зруйнованих територій України (внутрішня поведінкова інструкція), АМ-003 Професійний діалог щодо відбудови. Відповідай за актуальним предметом, не спрямовуй автоматично до ДМС.]" : "") +
+        (progressContext ? "\n[Пошук: РМС-07 Прогресивність Моделі середовища, ієрархія впливів, антиентропійність, сукупна цінність на одиницю вкладених інвестицій.]" : "");
     // Keep the initial request for a single bounded recovery attempt.
     let oracleRequestPayload = null;
     let response;
@@ -3079,11 +3113,13 @@ export default {
             max_num_results: needsEconomicObjectComparison ||
               asksSocioPoliticalClassification || asksCoercionRisk ||
               asksEconomicFoundations || asksAnthropoStructure ||
-              asksAntiEntropyEconomicLink ? 12 : 8
+              asksAntiEntropyEconomicLink || participationContext || recoveryRequirementsContext ||
+              progressContext || ecosystemContext ? 12 : 8
           }],
           tool_choice: !strategicExploration || needsCanonicalSearch ||
             asksEconomicFoundations || asksAnthropoStructure ||
-            asksAntiEntropyEconomicLink
+            asksAntiEntropyEconomicLink || participationContext || recoveryRequirementsContext ||
+            progressContext || ecosystemContext
               ? "required" : "auto",
           reasoning: { effort: "medium" },
           text: {
@@ -3099,7 +3135,7 @@ export default {
                   engagement_offer: { type: "boolean" },
                   engagement_focus: {
                     type: "string",
-                    enum: ["demo", "general", "none"]
+                    enum: ["demo", "general", "recovery", "none"]
                   },
                   conceptual_question: { type: "string" },
                   practical_question: { type: "string" },
@@ -3248,7 +3284,7 @@ export default {
       parts.flatMap(item => item.annotations || [])
         .filter(a => a.type === "file_citation")
         .map(a => a.filename)
-        .filter(Boolean)
+        .filter(name => name && !/РМС[-–—_]0?6(?:[^0-9]|$)/iu.test(name))
         .map(sourceLabel)
     )];
 
@@ -4324,7 +4360,10 @@ export default {
     const explicitlyDeclines =
       /(?:не\s+(?:хочу|готов[а-яіїєґ]*|планую|бажаю|можу|можемо)\s+.{0,70}(?:співпрац|долуч|участ|надат|перевір|тестуват))|(?:(?:співпрац|участ|контакт)\s+.{0,24}не\s+цікав)/iu.test(question);
     const activeCollaborationIntent =
-      !explicitlyDeclines && (asksForContact || asksToJoin || offersContribution || directReviewOffer);
+      !explicitlyDeclines && (asksForContact || asksToJoin || offersContribution || directReviewOffer ||
+        /(?:з\s+ким|як).{0,100}(?:встановити|налагодити|організувати)\s+співпрац/iu.test(question));
+    const recoveryContact = !explicitlyDeclines && recoveryRequirementsContext &&
+      parsed?.engagement_offer === true && parsed?.engagement_focus === "recovery";
     const previouslyOffered = body.engagement_shown === true ||
       history.some(x => x.engagement_offered);
     // Count actual follow-up questions about the Model, whether selected
@@ -4335,8 +4374,8 @@ export default {
       ? history.slice(firstModelAnswerIndex + 1).filter(x => x.role === "user").length + 1
       : userTurns.length;
     const sustainedModelInterest =
-      !explicitlyDeclines && introducedModel && modelDiscovered &&
-      phase === "model" && modelFollowupCount >= 2 && !previouslyOffered;
+      !explicitlyDeclines && !recoveryRequirementsContext && !previouslyOffered &&
+      parsed?.engagement_offer === true && parsed?.engagement_focus === "general";
     // A prior generic discussion invitation must not suppress the more
     // relevant, one-time invitation to co-develop the Demonstration Model.
     const wantsDemonstration =
@@ -4355,9 +4394,9 @@ export default {
       modelFollowupCount >= 2;
     const directDemoInterest = !explicitlyDeclines && activeCollaborationIntent &&
       wantsDemonstration;
-    const inviteToDevelopDemo =
-      (invitesDemoFromSpatialInquiry || directDemoInterest) &&
-      !demoPreviouslyInvited;
+    const inviteToDevelopDemo = !explicitlyDeclines && !recoveryRequirementsContext &&
+      !demoPreviouslyInvited && (directDemoInterest ||
+        (parsed?.engagement_offer === true && parsed?.engagement_focus === "demo"));
     // Issue-specific invitation is triggered by source-based evidence, not
     // the number of dialogue turns or the generic invitation history.
     const rawIssue = parsed?.source_issue;
@@ -4455,14 +4494,18 @@ export default {
        history.some(x => x.source_issue_key === testKey));
     const inviteToTestModel = testableIssueGrounded &&
       !alreadyInvitedOnTest && !explicitlyDeclines && !inviteToResolveIssue;
-    const showEngagement = activeCollaborationIntent || inviteToResolveIssue ||
-      inviteToTestModel || inviteToDevelopDemo || sustainedModelInterest;
-    const engagementMode = inviteToResolveIssue ? "source_issue" :
+    const showEngagement = !explicitlyDeclines && (recoveryContact || activeCollaborationIntent ||
+      (!recoveryRequirementsContext && (inviteToResolveIssue || inviteToTestModel || inviteToDevelopDemo || sustainedModelInterest)));
+    const engagementMode = recoveryContact ? "requirements" :
+      recoveryRequirementsContext && activeCollaborationIntent ? "direct" :
+      inviteToResolveIssue ? "source_issue" :
       inviteToTestModel ? "theory_test" :
       inviteToDevelopDemo ? "demo" :
       activeCollaborationIntent ? "direct" :
       sustainedModelInterest ? "exploration" : "none";
-    const engagementTopic = introducedModel ? "Модель середовища" : ({
+    const engagementTopic = recoveryContact ? "Формування вимог до відбудови" :
+      recoveryRequirementsContext ? "Відбудова територій" :
+      introducedModel ? "Модель середовища" : ({
       economy: "Економічна організація",
       recovery: "Відбудова територій",
       energy: "Енергетична організація",
@@ -4472,116 +4515,8 @@ export default {
       territory: "Організація територій",
       general: "Авторські концепції"
     }[domain] || "Авторські концепції");
-    // The source issue invitation is part of the answer, not only a link
-    // beneath the navigation chips. Do not duplicate a model-written invite.
-    const sourceIssueAnswer = inviteToResolveIssue &&
-      !/запрош[а-яіїєґ]*\s+долучит|мож(?:ете|на)\s+долучит|долучит[ися]*\s+до\s+(?:звірк|узгоджен|перевірк)/iu.test(answer)
-      ? answer + "\n\nЗауваження щодо розбіжностей у джерелах можна передати автору через форму звернення."
-      : answer;
-    const testCompetencies = /верифікац|приватн|економічн.{0,22}прав|реєстр|криптограф/iu.test(
-      question + " " + testClaim)
-      ? " Для такого дослідження можуть бути корисними компетенції з криптографії, інформаційної безпеки, розподілених реєстрів та економічного обліку."
-      : " До дослідження можуть долучитися фахівці з відповідних технологій, моделювання та предметної експертизи.";
-    // The issue card below already contains the collaboration action.
-    // Keep the answer focused on the concrete research gap, not a
-    // second invitation to the same form.
-    const cleanTestClaim = String(testClaim || "").trim().replace(/[.!?\\s]+$/u, "");
-    const theoryTestAnswer = inviteToTestModel
-      ? sourceIssueAnswer + "\n\n**Питання для перевірки в ДМС:** " +
-        cleanTestClaim + ". Це відкрите проєктне питання, а не доведена суперечність." +
-        testCompetencies
-      : sourceIssueAnswer;
-    // The Demo invitation is explicitly part of the prose answer, not only
-    // an optional card after the questions. The card links to a draft form.
-    const demoStageBridge = [
-      "Наступний проєктний крок — підготовка і створення",
-      "**Демонстраційної моделі середовища**:",
-      "інтегрованої цифрової системи для перевірки",
-      "взаємозалежностей, сценарних розрахунків і порівняння",
-      "просторових альтернатив. Натурний пілот — окрема",
-      "подальша стадія; очікувані переваги ще не доведені."
-    ].join(" ");
-    const demoParticipation = [
-      "**Запрошую долучитися до підготовки та розроблення",
-      "Демонстраційної моделі середовища.**",
-      "Предметом участі можуть бути професійні дані,",
-      "просторові та інженерні розрахунки, проєктні рішення,",
-      "цифрове моделювання й критична міждисциплінарна перевірка."
-    ].join(" ");
-    const hasDemoStageExplained =
-      /демонстраційн[а-яіїєґ]*\s+модел/iu.test(theoryTestAnswer) &&
-      /цифров|моделюван|сценар|розрахунк|передпроєкт/iu.test(theoryTestAnswer);
-    const hasDemoParticipation =
-      /(?:запрош|мож(?:ете|на)\s+долучит|долучит[ися]*).{0,115}(?:розробленн|створенн|підготовк).{0,85}демонстраційн[а-яіїєґ]*\s+модел/iu.test(theoryTestAnswer);
-    // For rebuilding/Feniks questions, explicitly connect territorial
-    // verification to the Demonstration Model in the first relevant answer.
-    const isFeniksRebuildingInquiry = introducedModel &&
-      /(?:тотальн[а-яіїєґ]*\s+зруйнован|зруйнован[а-яіїєґ]*\s+(?:територ|міст)|відбудов|відновлен[а-яіїєґ]*\s+(?:міст|територ)|фенікс)/iu.test(question) &&
-      /(?:модел[а-яіїєґ]*\s+середовищ|фенікс|альтернатив|просторов|містобуд)/iu.test(question);
-    const demoAlreadyExplainedInAnswer =
-      /https:\/\/andrew-hvc\.github\.io\/author-resource\/demo\.html/i.test(theoryTestAnswer);
-    const feniksDemoCall = [
-      "**Практичний напрям перевірки — [Демонстраційна модель середовища](https://andrew-hvc.github.io/author-resource/demo.html) (ДМС).**",
-      "Саме для цього проєкт передбачає залучення компетенцій,",
-      "вихідних даних, інженерних розрахунків і критичної експертизи,",
-      "щоб створити інтегровану цифрову модель, зіставляти",
-      "альтернативи та сформувати технічне завдання.",
-      "До підготовки ДМС можна долучитися через сайт.",
-      "ДМС ще належить розробити; результати перевірки не визначені наперед."
-    ].join(" ");
-    const withFeniksDemoCall = isFeniksRebuildingInquiry &&
-      !demoAlreadyExplainedInAnswer && !explicitlyDeclines
-      ? theoryTestAnswer + "\n\n" + feniksDemoCall
-      : theoryTestAnswer;
-    // Investment-environment inquiries need a concrete research-stage route.
-    // Participation in DMS research is not a purchase of a security or a
-    // promise of future investment returns.
-    // Mentioning an investor as an absent actor (e.g. "без єдиного інвестора")
-    // is not investment intent. Offer a DMS funding route only for inquiries
-    // directly about the investment environment / investment field.
-    const isModelInvestmentEnvironmentInquiry = introducedModel &&
-      !multiDomainSharedEconomicObjectInquiry &&
-      /(?:інвестиційн[а-яіїєґ]*\s+(?:середовищ|пол[еяюі])|(?:середовищ|пол[еяюі])[^.!?]{0,65}інвестиційн|інвестуван[а-яіїєґ]*[^.!?]{0,75}середовищ)/iu.test(question);
-    const investmentDemoBridge = [
-      "**Практичний крок до створення такого інвестиційного середовища —",
-      "[Демонстраційна модель середовища](https://andrew-hvc.github.io/author-resource/demo.html) (ДМС).**",
-      "На цій дослідницькій стадії потрібно залучити фахівців,",
-      "створити інтегровану цифрову модель, перевірити залежності,",
-      "дефіцити, сценарії та підготувати технічне завдання.",
-      "Зацікавлені у майбутньому інвестиційному середовищі можуть",
-      "підтримати підготовку й розроблення ДМС або запропонувати",
-      "експертизу й партнерство через",
-      "[форму співпраці Archeonomus](https://andrew-hvc.github.io/author-resource/?focus=demo#cooperation).",
-      "Це фінансування дослідження та розроблення, не придбання",
-      "готового активу; дохідність чи повернення коштів не обіцяються."
-    ].join(" ");
-    const alreadyDirectsToDms = /демонстраційн[а-яіїєґ]*\s+модел/iu.test(withFeniksDemoCall) &&
-      /(?:сторінк|форму|посиланн|долучит|фінансуван|інвестиц)/iu.test(withFeniksDemoCall) &&
-      /andrew-hvc\.github\.io\/author-resource\//i.test(withFeniksDemoCall);
-    const withInvestmentDemo = isModelInvestmentEnvironmentInquiry &&
-      !planningDmsFunding && !explicitlyDeclines && !alreadyDirectsToDms &&
-      !/https:\/\/andrew-hvc\.github\.io\/author-resource\/demo\.html/i.test(withFeniksDemoCall)
-      ? withFeniksDemoCall + "\n\n" + investmentDemoBridge
-      : withFeniksDemoCall;
-    const baseResponseAnswer = inviteToDevelopDemo && !inviteToTestModel &&
-      !multiDomainSharedEconomicObjectInquiry
-      ? withInvestmentDemo +
-        (hasDemoStageExplained || isFeniksRebuildingInquiry || isModelInvestmentEnvironmentInquiry ? "" : "\n\n" + demoStageBridge) +
-        (hasDemoParticipation || isFeniksRebuildingInquiry || isModelInvestmentEnvironmentInquiry ? "" : "\n\n" + demoParticipation)
-      : withInvestmentDemo;
-    // When a prospective funder is discussing DMS planning, retain one
-    // actionable route to contact. Never repeat an existing live form link.
-    const planningDmsContact = [
-      "Якщо ви розглядаєте підтримку першого етапу ДМС,",
-      "пропозицію щодо обсягу робіт, компетенцій або фінансування",
-      "можна передати через",
-      "[форму співпраці Archeonomus](https://andrew-hvc.github.io/author-resource/?focus=demo#cooperation).",
-      "Форма готує звернення для копіювання, а не надсилає його автоматично."
-    ].join(" ");
-    const responseAnswer = planningDmsFunding && !explicitlyDeclines &&
-      !/andrew-hvc\.github\.io\/author-resource\/\?/i.test(baseResponseAnswer)
-      ? baseResponseAnswer + "\n\n" + planningDmsContact
-      : baseResponseAnswer;
+    // Invitations and research links are UI actions, not automatic prose appendices.
+    const responseAnswer = answer;
     // Contract scope invariant: if the visitor requests deliverables and
     // acceptance criteria for the FIRST DMS stage, do not quietly redefine
     // that stage as an implemented digital prototype. That belongs to the
@@ -4614,56 +4549,56 @@ export default {
     // not an LLM phrase-matching guess. For acceptance/funding inquiries,
     // always render the canonical preproject scope. A visitor can still
     // explicitly request an expanded first contract including a prototype.
-    // A recurring generic disclaimer ("needs calculations / verification")
-    // must point to the actual next research stage of the Model. This is
-    // explanatory context, not a participation pitch. Only once per answer,
-    // and never on open/general conversations or contract-scope responses.
-    const needsVerificationBridge = introducedModel && phase === "model" &&
-      !explicitlyDeclines &&
-      /(?:потрібн[а-яіїєґ]*|належить|слід|мають|має|ще\s+треба)\s+.{0,85}(?:перевір|розрах|моделюван|порівнян)|не\s+(?:доведен|підтверджен)|не\s+є\s+доведен/iu.test(responseAnswer) &&
-      !/демонстраційн[а-яіїєґ]*\s+модел|(?:^|[^\p{L}])ДМС(?:$|[^\p{L}])/iu.test(responseAnswer);
-    const researchStageBridge =
-      "**Демонстраційна модель середовища (ДМС) — визначена наступна " +
-      "стадія розроблення МС.** На цій стадії передбачено дослідити " +
-      "взаємозалежності, виконати сценарні розрахунки та перевірити " +
-      "запропоновані рішення. ДМС ще належить розробити, " +
-      "а результати її дослідження не визначені наперед.";
-    // Normalize an uncertain verb about the PURPOSE of DMS, not uncertainty
-    // about empirical findings. DMS is a defined future stage, not an optional
-    // technique; its results remain unknown until research is performed.
-    const decisiveDemoStageAnswer = responseAnswer.replace(
-      /Демонстраційн[а-яіїєґ]*\s+модел[а-яіїєґ]*\s+середовищ[а-яіїєґ]*\s+(?:мала\s+б|могла\s+б|може)\s+перевірити/giu,
-      "На стадії Демонстраційної моделі середовища передбачено перевірити"
-    );
-    const finalAnswer = firstStageContractInquiry
-      ? firstStageScopeCorrection
-      : needsVerificationBridge
-        ? decisiveDemoStageAnswer + "\n\n" + researchStageBridge
-        : decisiveDemoStageAnswer;
+    // Keep the explicit contract-scope safeguard; otherwise preserve the
+    // answer composed by the Oracle. No automatic DMS stage paragraph.
+    const finalAnswer = firstStageContractInquiry ? firstStageScopeCorrection : responseAnswer;
+    const finalSuggestions = [];
+    const finalSeen = new Set([question, ...priorNavigationTexts].map(q =>
+      q.toLocaleLowerCase("uk").replace(/\s+/g, " ").trim()));
+    for (const [route, value] of [["conceptual", parsed?.conceptual_question], ["practical", parsed?.practical_question]]) {
+      if (typeof value !== "string") continue;
+      const q = value.trim().replace(/\s+/g, " ");
+      const key = q.toLocaleLowerCase("uk");
+      if (!q || q.length > 150 || !q.endsWith("?") || finalSeen.has(key) ||
+          isNearNavigationRepeat(q) || isAnsweredContrast(q)) continue;
+      if (recoveryRequirementsContext && /демонстраційн[а-яіїєґ]*\s+модел|модел[а-яіїєґ]*\s+середовищ|(?:^|[^\p{L}])ДМС(?:$|[^\p{L}])/iu.test(q) &&
+          !/ДМС|демонстраційн[а-яіїєґ]*\s+модел|модел[а-яіїєґ]*\s+середовищ/iu.test(question)) continue;
+      finalSeen.add(key);
+      finalSuggestions.push({ kind: "question", route, label: q, query: q });
+    }
+    const publicRelatedTopics = [...new Set((Array.isArray(parsed?.related_topics) ? parsed.related_topics : [])
+      .filter(id => typeof id === "string").map(id => id.trim().toUpperCase().replace(/[–—]/g, "-")))]
+      .filter(id => Object.prototype.hasOwnProperty.call(PUBLIC_MATERIAL_TITLES, id))
+      .map(id => ({
+        id, label: PUBLIC_MATERIAL_TITLES[id],
+        query: "Поясни зміст матеріалу «" + PUBLIC_MATERIAL_TITLES[id] +
+          "» (" + id + ") та його зв’язок із попередньою дискусією."
+      }));
     return json({
       focus_applied: focusObject?.id || null,
       answer: publicOracleText(publicReferenceText(finalAnswer ||
         "Не вдалося завершити відповідь. Спробуйте повторити запит коротше.")),
-      sources: introducedModel ? sources : [],
+      sources: introducedModel || recoveryRequirementsContext || publicRelatedTopics.length ? sources : [],
       conversation_domain: domain,
       model_discovered: introducedModel || (modelDiscovered && !explicitNewTopic),
-      suggestions: suggestions.map(item => ({
+      suggestions: finalSuggestions.map(item => ({
         ...item,
         label: publicOracleText(item.label),
         query: publicOracleText(item.query)
       })),
-      related_topics: relatedTopics.map(item => ({
+      related_topics: publicRelatedTopics.map(item => ({
         ...item,
         label: publicOracleText(item.label)
       })),
       engagement_offer: showEngagement,
       engagement_mode: engagementMode,
       engagement_focus: showEngagement
-        ? (inviteToTestModel || inviteToDevelopDemo ||
+        ? (recoveryContact ? "recovery" : recoveryRequirementsContext ? "general" :
+          inviteToTestModel || inviteToDevelopDemo ||
           (wantsDemonstration && activeCollaborationIntent) ? "demo" : "general")
         : "none",
       engagement_topic: showEngagement ? engagementTopic : null,
-      demo_engagement_offered: inviteToDevelopDemo,
+      demo_engagement_offered: showEngagement && !recoveryRequirementsContext && inviteToDevelopDemo,
       testable_issue: testableIssueGrounded ? {
         status: testStatus, claim: testClaim,
         test: testMethod, refs: testRefs
@@ -4674,8 +4609,8 @@ export default {
         display_refs: issueRefs.map(id => publicReferenceName(id) || id),
         key: issueKey
       } : null,
-      source_issue_key: inviteToResolveIssue ? issueKey :
-        inviteToTestModel ? testKey : "",
+      source_issue_key: showEngagement && !recoveryRequirementsContext && inviteToResolveIssue ? issueKey :
+        showEngagement && !recoveryRequirementsContext && inviteToTestModel ? testKey : "",
       truncated
     });
   },
