@@ -7,7 +7,7 @@
   const MEMBER_KEY="oracle-member-session-v1";
   const EMAIL_KEY="oracle-member-email-v1";
   const state={mode:"legacy",credential:"",config:null,challengeToken:"",
-    widget:null,ready:false,remaining:null,role:null};
+    widget:null,ready:false,remaining:null,role:null,guestPending:false,guestStarting:false};
   const $ = id => document.getElementById(id);
   const hex = n => [...crypto.getRandomValues(new Uint8Array(n))]
     .map(x=>x.toString(16).padStart(2,"0")).join("");
@@ -50,6 +50,7 @@
     );
   }
   function showMode(mode,credential){
+    if (mode !== state.mode) state.guestPending=false;
     state.mode=mode;
     if(mode!=="member")state.role=null;
     state.credential=credential||"";
@@ -72,7 +73,14 @@
     if(info)info.textContent=mode==="member"?"Зареєстрований користувач":
       mode==="guest"?"Гостьова пробна сесія":"Тестовий доступ";
   }
-  function turnstileDone(token){state.challengeToken=token;status("Перевірку пройдено. Можна продовжувати.");}
+  function turnstileDone(token){
+    state.challengeToken=token;
+    if(state.mode==="guest"&&state.guestPending&&!state.guestStarting){
+      void startGuest();
+      return;
+    }
+    if(!state.credential)status("Перевірку пройдено. Можна продовжувати.");
+  }
   function prepareTurnstile(){
     if(!state.config?.turnstile_site_key)return;
     if(state.widget!==null)return;
@@ -83,7 +91,7 @@
         sitekey:state.config.turnstile_site_key,
         callback:turnstileDone,
         "expired-callback":()=>{state.challengeToken="";status("Повторіть перевірку.");},
-        "error-callback":()=>{state.challengeToken="";status("Перевірка недоступна. Спробуйте пізніше.","error");}
+        "error-callback":()=>{state.challengeToken="";state.guestPending=false;status("Перевірка Turnstile недоступна. Перевірте, чи дозволено цей домен у Cloudflare, та оновіть сторінку.","error");}
       });
       return;
     }
@@ -137,19 +145,44 @@
   }
   async function startGuest(){
     if(!state.config?.guest_enabled){status("Гостьовий доступ поки не налаштовано.","error");return}
-    let key=localStorage.getItem(GUEST_KEY);
-    if(!key){key=hex(32);localStorage.setItem(GUEST_KEY,key);}
-    status("Перевіряємо доступ до гостьової сесії…");
+    if(state.mode!=="guest"||state.guestStarting)return;
+    if(state.credential){
+      status(state.remaining===0?"Пробна сесія завершена. Увійдіть або зареєструйтеся.":"Пробну сесію відкрито. Поставте своє питання.");
+      return;
+    }
+    // A new guest must pass Turnstile before the server request. Starting
+    // the guest session is an explicit action; complete it when the widget
+    // returns its token rather than requiring another click.
+    state.guestPending=true;
+    if(!state.challengeToken){
+      status("Проходимо перевірку для відкриття гостьової сесії…");
+      prepareTurnstile();
+      return;
+    }
+    state.guestStarting=true;
+    const guestButton=$("access-start-guest");
+    if(guestButton)guestButton.disabled=true;
     try{
-      const data=await api("/access/guest",{guest_key:key,
-        turnstile_token:state.challengeToken||""});
-      showMode("guest",key);limit(data.remaining);
-      if(data.remaining>0)status("Пробну сесію відкрито. Поставте своє питання.");
-      else status("Гостьову сесію завершено. Увійдіть через email.");
+      let key=localStorage.getItem(GUEST_KEY);
+      if(!key){key=hex(32);localStorage.setItem(GUEST_KEY,key);}
+      status("Перевіряємо доступ до гостьової сесії…");
+      const data=await api("/access/guest",{guest_key:key,turnstile_token:state.challengeToken});
+      if(data.kind!=="guest"||typeof data.remaining!=="number")throw Error("Гостьову сесію не підтверджено.");
+      state.guestPending=false;
+      if(state.mode==="guest"){
+        showMode("guest",key);limit(data.remaining);
+        if(data.remaining>0)status("Пробну сесію відкрито. Поставте своє питання.");
+        else status("Гостьову сесію завершено. Увійдіть або зареєструйтеся.");
+      }
       resetChallenge();
     }catch(e){
-      status(!state.challengeToken?"Пройдіть перевірку нижче й натисніть ще раз.":e.message,"error");
+      state.guestPending=false;
+      status("Не вдалося відкрити гостьову сесію: "+e.message+". Повторіть перевірку та натисніть кнопку ще раз.","error");
+      resetChallenge();
       prepareTurnstile();
+    }finally{
+      state.guestStarting=false;
+      if(guestButton)guestButton.disabled=!state.config?.guest_enabled;
     }
   }
   // Google Identity Services only loads when the server advertises a
@@ -257,6 +290,7 @@
       if(!state.config.db_enabled){
         status("Гостьовий доступ і реєстрація ще налаштовуються. Поки доступний тестовий пароль.");
         showMode("legacy");
+        state.ready=true;
         return;
       }
       await resume();
@@ -274,8 +308,10 @@
       }
       showGoogleLogin();
       state.ready=true;
+      if(!state.credential&&state.mode==="guest")prepareTurnstile();
     }catch(e){
       showMode("legacy");
+      state.ready=true;
       status("Сервіс авторизації недоступний. Для адміністрування використовуйте тестовий пароль.","error");
     }
   }
@@ -286,11 +322,27 @@
       const mode=button.dataset.mode;
       if(mode==="member"&&state.credential&&state.mode==="member"){return}
       if(mode==="guest"&&state.credential&&state.mode==="guest"){return}
-      showMode(mode,mode==="legacy"?"":(mode==="member"?sessionStorage.getItem(MEMBER_KEY):localStorage.getItem(GUEST_KEY)));
+      showMode(mode);
+      limit(null);
       if(mode==="guest"||mode==="member")prepareTurnstile();
-      if(mode==="member"&&state.credential){memberStatus(state.credential).catch(()=>{});}
-      if(mode==="guest"&&state.credential){
-        api("/access/me",undefined,state.credential).then(d=>limit(d.remaining)).catch(()=>{});
+      if(mode==="member"){
+        const saved=sessionStorage.getItem(MEMBER_KEY);
+        if(saved)memberStatus(saved).catch(()=>{sessionStorage.removeItem(MEMBER_KEY);});
+        else{
+          $("access-signin-fields").hidden=false;
+          $("access-signed-in").hidden=true;
+          status("Увійдіть через Google або email.");
+        }
+      }
+      if(mode==="guest"){
+        const saved=localStorage.getItem(GUEST_KEY);
+        status("Розпочніть або продовжіть гостьову сесію.");
+        if(saved)api("/access/me",undefined,saved).then(data=>{
+          if(state.mode==="guest"&&data.kind==="guest"){
+            showMode("guest",saved);limit(data.remaining);
+            status(data.remaining>0?"Продовжуйте пробний діалог.":"Пробна сесія завершена. Увійдіть або зареєструйтеся.");
+          }
+        }).catch(()=>{});
       }
     });
     $("access-start-guest")?.addEventListener("click",startGuest);
@@ -329,7 +381,15 @@
     init();
   });
   window.OracleAccess={
-    credential:()=>state.credential||($("token")?.value||""),
+    credential:()=>state.mode==="legacy"?String($("token")?.value||"").trim():state.credential,
+    requestAccess:()=>{
+      const msg=!state.ready?"Завантажуємо налаштування доступу.":state.mode==="guest"
+        ?"Спочатку розпочніть або продовжіть гостьову сесію."
+        :state.mode==="member"?"Спочатку увійдіть через Google або email.":"Введіть службовий тестовий пароль.";
+      status(msg,"error");
+      (state.mode==="legacy"&&state.ready?$("legacy-auth"):$("access-panel"))?.scrollIntoView({behavior:"smooth",block:"center"});
+      return msg;
+    },
     memberEnabled:()=>state.config?.member_enabled===true,
     consent:()=>$("access-consent")?.checked===true,
     source:()=>{const v=new URLSearchParams(location.search).get("source");
@@ -343,6 +403,16 @@
           :"Пробна сесія завершена. Реєстрація ще налаштовується.");
     },
     onError:(statusCode,message)=>{
+      if(statusCode===401&&state.mode!=="legacy"){
+        state.credential="";
+        limit(null);
+        if(state.mode==="member"){
+          sessionStorage.removeItem(MEMBER_KEY);sessionStorage.removeItem(EMAIL_KEY);
+          $("access-signin-fields").hidden=false;$("access-signed-in").hidden=true;
+        }
+        status("Сесія не підтверджена. Повторно відкрийте гостьову сесію або увійдіть.","error");
+        $("access-panel")?.scrollIntoView({behavior:"smooth",block:"center"});
+      }
       if(statusCode===429)status(/guest trial is finished/i.test(message)
         ?(state.config?.member_enabled
           ?"Ви використали 5 безкоштовних запитань. Для продовження увійдіть або зареєструйтеся."
