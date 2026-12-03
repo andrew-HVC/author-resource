@@ -290,12 +290,15 @@ async function copyAnswer(text) {
 }
 
 function displaySourceName(name) {
-  const original = String(name || "");
-  if (/Том I\\b|МС-001\\s*[—–-]\\s*МС-050/i.test(original))
-    return "Модель середовища — Том I (МС-001—МС-050)";
-  if (/Том II\\b|МС-051\\s*[—–-]\\s*МС-088/i.test(original))
-    return "Модель середовища — Том II (МС-051—МС-088)";
-  return original;
+  // The Worker supplies public article names; do not reintroduce file
+  // extensions, internal indexes or version identifiers in the interface.
+  const original = String(name || "").trim();
+  if (/РМС[-–—_]0?6(?:[^0-9]|$)/iu.test(original)) return "";
+  if (/Том II\b|МС-051\s*[—–-]\s*МС-0(?:88|89)/iu.test(original))
+    return "Модель середовища — Том II";
+  if (/Том I\b|МС-001\s*[—–-]\s*МС-050/iu.test(original))
+    return "Модель середовища — Том I";
+  return original.replace(/проєкт/giu, m => m.replace(/[єЄ]/g,ch => ch === "Є" ? "Е" : "е"));
 }
 
 // An independent client fallback keeps article navigation visible even if
@@ -368,7 +371,7 @@ function articleNavigationFallback(question, answer, domain) {
 }
 
 function addMessage(role, content, sources = [], truncated = false, suggestions = [], engagementOffer = false, engagementFocus = "none", engagementTopic = "Модель середовища", originalQuestion = "", engagementMode = "none", sourceIssue = null, relatedTopics = [], testableIssue = null) {
-  sources = [...new Set(sources.map(displaySourceName))];
+  sources = [...new Set(sources.map(displaySourceName).filter(Boolean))];
   const placeholder = thread.querySelector(".empty");
   if (placeholder) placeholder.remove();
   const card = document.createElement("div");
@@ -541,32 +544,31 @@ function addMessage(role, content, sources = [], truncated = false, suggestions 
     link.textContent = isRequirements
       ? "Сприяти формуванню вимог до відбудови та створенню Робочої групи"
       : isTheoryTest
-      ? "Долучитися до критичної перевірки МС у Демонстраційній моделі"
+      ? "Долучитися до критичної перевірки Моделі середовища"
       : isSourceIssue
       ? "Долучитися до усунення неузгодженості"
       : isAuthorContact
         ? "Відкрити форму звернення до автора"
       : isDemo
-        ? "Долучитися до розроблення Демонстраційної моделі"
+        ? "Долучитися до розроблення Демонстраційної моделі середовища"
         : engagementMode === "exploration"
-          ? "Долучитися до обговорення або перевірки Моделі"
+          ? "Обговорити предмет можливої співпраці"
           : "Підготувати пропозицію співпраці або критичного розгляду";
     const explanation = document.createElement("p");
-    explanation.textContent = isRequirements
-      ? "Запропонуйте професійний або організаційний внесок у формування вимог та умов конкурсу. Це окремий напрям від розроблення Демонстраційної моделі. Робочу групу лише пропонується створити. Звернення можна підготувати для копіювання або продовжити в особистому чаті після входу."
+    const deliveryNote = "Звернення можна скопіювати або продовжити в особистому чаті після підтвердження входу.";
+    const subjectNote = isRequirements
+      ? "Предмет співпраці — формування вимог та умов конкурсу і сприяння створенню Робочої групи. Це самостійний напрям, не участь у розробленні Моделі середовища."
       : isTheoryTest
-      ? "Виявлено перевірюване питання або прогалину, не доведене спростування. Можна запропонувати дані, сценарії або метод перевірки під час розроблення Демонстраційної моделі середовища. Форма готує звернення для копіювання й не надсилає його."
+      ? "Предмет співпраці — фахова перевірка визначеного питання за допомогою даних, сценаріїв, розрахунків або методик."
       : isSourceIssue
-      ? "Потрібна незалежна звірка " +
-        (displayIssueRefs.length ? displayIssueRefs.join(" та ") : "авторських документів") +
-        ". Можна запропонувати аргументи або редакцію для розгляду автором. Форма готує текст для копіювання і не надсилає його."
+      ? "Предмет співпраці — незалежна звірка та пропозиції щодо узгодження статей" +
+        (displayIssueRefs.length ? " " + displayIssueRefs.join(" і ") : "") + "."
       : isAuthorContact
-        ? "Форма відкриється на сторінці проєкту. Наразі вона лише готує звернення для копіювання; для надсилання через особистий чат потрібен підтверджений вхід."
+      ? "Предмет звернення — контакт з автором."
       : isDemo
-        ? "Можлива участь у передпроєктній підготовці та створенні цифрової Демонстраційної моделі: дані, просторові й інженерні рішення, розрахунки, моделювання та критична перевірка. Це ще не натурний пілот. Форма готує звернення для копіювання і не надсилає його."
-        : engagementMode === "exploration"
-          ? "За бажанням можна запропонувати автору дискусію, критичний розгляд або фаховий внесок. Форма лише готує текст для копіювання й не надсилає його."
-          : "Відкриється форма підготовки звернення. Вона копіює текст, але не надсилає його.";
+      ? "Предмет співпраці — розроблення Демонстраційної моделі середовища: мінімальної цілісної моделі з фізичним оригіналом та цифровою копією. Можливий внесок — дослідження, проектні рішення, дані, розрахунки, технології, ресурси та формування функціональних позицій консорціуму."
+      : "Предмет звернення — " + engagementTopic + ".";
+    explanation.textContent = subjectNote + " " + deliveryNote;
     offer.append(link, explanation);
     card.append(offer);
   }
