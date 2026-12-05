@@ -5077,5 +5077,13 @@ const STRATEGIC_ANALYSIS_V02 = (() => {
     evidence: string
   });
 
+  const initial_position = object({
+    original: string,
+    current: string,
+    known_facts: array(string),
+    unknown_factors: array(string),
+    revision_reason: string
+  });
+
   return {};
 })();
