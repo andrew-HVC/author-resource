@@ -5059,5 +5059,23 @@ const STRATEGIC_ANALYSIS_V02 = (() => {
     revision_reason: string
   });
 
+  const current_subject = string;
+
+  const subject_relation = object({
+    type: choice([
+      "initial",
+      "continuation",
+      "clarification",
+      "deepening",
+      "expansion",
+      "critique",
+      "temporary_deviation",
+      "topic_change",
+      "uncertain"
+    ]),
+    description: string,
+    evidence: string
+  });
+
   return {};
 })();
