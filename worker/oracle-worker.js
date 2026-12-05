@@ -5021,3 +5021,26 @@ function makeStrategicDiagnostic(opts) {
     saved_state:opts.outcome?.state||null
   };
 }
+
+const STRATEGIC_ANALYSIS_V02 = (() => {
+  const string = {type: "string"};
+
+  const array = items => ({
+    type: "array",
+    items
+  });
+
+  const object = properties => ({
+    type: "object",
+    additionalProperties: false,
+    properties,
+    required: Object.keys(properties)
+  });
+
+  const choice = values => ({
+    type: "string",
+    enum: values
+  });
+
+  return {};
+})();
