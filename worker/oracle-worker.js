@@ -5042,5 +5042,22 @@ const STRATEGIC_ANALYSIS_V02 = (() => {
     enum: values
   });
 
+  const interest = object({
+    original: string,
+    refined: string,
+    nature: array(choice([
+      "academic",
+      "economic",
+      "professional",
+      "educational",
+      "social",
+      "technological",
+      "combined",
+      "uncertain"
+    ])),
+    evidence: array(string),
+    revision_reason: string
+  });
+
   return {};
 })();
