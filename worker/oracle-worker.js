@@ -5215,5 +5215,18 @@ const STRATEGIC_ANALYSIS_V02 = (() => {
 
   const perspectives = array(perspective);
 
-  return {};
+  const state = object({
+    interest,
+    current_subject,
+    subject_relation,
+    initial_position,
+    causal_links,
+    conclusions,
+    open_issues,
+    system_conditions,
+    influence_options,
+    perspectives
+  });
+
+  return {state};
 })();
