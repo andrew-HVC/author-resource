@@ -5257,5 +5257,80 @@ const STRATEGIC_ANALYSIS_V02 = (() => {
     perspectives: []
   });
 
-  return {state, emptyState};
+  function validateStructure(value, spec) {
+    const errors = [];
+
+    const hasOwn = (obj, key) =>
+      Object.prototype.hasOwnProperty.call(obj, key);
+
+    function check(value, spec, path) {
+      if (spec.type === "string") {
+        if (typeof value !== "string") {
+          errors.push({path, code: "invalid_type"});
+        } else if (spec.enum && !spec.enum.includes(value)) {
+          errors.push({path, code: "invalid_enum"});
+        }
+        return;
+      }
+
+      if (spec.type === "array") {
+        if (!Array.isArray(value)) {
+          errors.push({path, code: "invalid_type"});
+          return;
+        }
+
+        for (let i = 0; i < value.length; i++) {
+          check(value[i], spec.items, `${path}[${i}]`);
+        }
+        return;
+      }
+
+      if (spec.type === "object") {
+        if (
+          value === null ||
+          typeof value !== "object" ||
+          Array.isArray(value)
+        ) {
+          errors.push({path, code: "invalid_type"});
+          return;
+        }
+
+        for (const key of spec.required) {
+          const fieldPath = path ? `${path}.${key}` : key;
+
+          if (!hasOwn(value, key)) {
+            errors.push({
+              path: fieldPath,
+              code: "missing_field"
+            });
+          } else {
+            check(value[key], spec.properties[key], fieldPath);
+          }
+        }
+
+        if (spec.additionalProperties === false) {
+          for (const key of Object.keys(value)) {
+            if (!hasOwn(spec.properties, key)) {
+              errors.push({
+                path: path ? `${path}.${key}` : key,
+                code: "unexpected_field"
+              });
+            }
+          }
+        }
+        return;
+      }
+
+      throw new Error("Unsupported schema type");
+    }
+
+    check(value, spec, "");
+
+    return {
+      ok: errors.length === 0,
+      errors
+    };
+  }
+
+  return {state, emptyState, validateStructure};
 })();
