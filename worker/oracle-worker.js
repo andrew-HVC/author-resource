@@ -5099,5 +5099,26 @@ const STRATEGIC_ANALYSIS_V02 = (() => {
 
   const causal_links = array(causal_link);
 
+  const conclusion = object({
+    id: string,
+    statement: string,
+    origin: choice([
+      "oracle",
+      "user"
+    ]),
+    basis: string,
+    related_links: array(string),
+    status: choice([
+      "proposed",
+      "accepted",
+      "rejected",
+      "open"
+    ]),
+    status_evidence: string,
+    revision_reason: string
+  });
+
+  const conclusions = array(conclusion);
+
   return {};
 })();
