@@ -5264,6 +5264,8 @@ const STRATEGIC_ANALYSIS_V02 = (() => {
       Object.prototype.hasOwnProperty.call(obj, key);
 
     function check(value, spec, path) {
+      if (value === null && spec.nullable === true) return;
+
       if (spec.type === "string") {
         if (typeof value !== "string") {
           errors.push({path, code: "invalid_type"});
@@ -5306,6 +5308,15 @@ const STRATEGIC_ANALYSIS_V02 = (() => {
           } else {
             check(value[key], spec.properties[key], fieldPath);
           }
+        }
+
+        for (const key of Object.keys(spec.properties)) {
+          if (!spec.required.includes(key) && hasOwn(value, key)) {
+            check(value[key], spec.properties[key], path ? `${path}.${key}` : key);
+          }
+        }
+        if (spec.minProperties !== undefined && Object.keys(value).length < spec.minProperties) {
+          errors.push({path, code: "empty_object"});
         }
 
         if (spec.additionalProperties === false) {
@@ -5438,11 +5449,274 @@ const STRATEGIC_ANALYSIS_V02 = (() => {
     };
   }
 
+  // 2.2 — Operation and operation-package information structures.
+  const operation_relation = object({
+    operation_id: string,
+    type: choice(["dependency", "atomic_group", "association"])
+  });
+
+  const operation = object({
+    operation_id: string,
+    operation_type: choice([
+      "add", "refine", "revise", "change_status",
+      "link", "unlink", "archive", "change_topic"
+    ]),
+    target_field: choice(Object.keys(state.properties)),
+    target_id: string,
+    payload: {...object({}), additionalProperties: true},
+    reason: string,
+    evidence: array(string),
+    source: string,
+    related_operations: array(operation_relation)
+  });
+
+  const diagnostic_record = object({
+    path: string,
+    code: string,
+    operation_id: string,
+    details: string
+  });
+
+  const operation_result = object({
+    operation_id: string,
+    status: choice(["applied", "rejected", "deferred", "redundant"]),
+    reason: string,
+    diagnostics: array(diagnostic_record)
+  });
+
+  const operation_package = object({
+    package_id: string,
+    cycle_id: string,
+    stage: choice(["A", "B"]),
+    base_state_version: string,
+    operations: array(operation),
+    status: {...choice(["applied", "partially_applied", "unchanged", "rejected"]), nullable: true},
+    operation_results: array(operation_result),
+    result_state_version: {...string, nullable: true},
+    diagnostics: array(diagnostic_record)
+  });
+
+  const collectionFields = Object.keys(state.properties).filter(
+    key => state.properties[key].type === "array"
+  );
+
+  const addFields = {
+    interest: ["nature", "evidence"],
+    initial_position: ["known_facts", "unknown_factors"]
+  };
+
+  const refineFields = {
+    interest: ["refined", "nature", "revision_reason"],
+    initial_position: ["current", "unknown_factors", "revision_reason"],
+    causal_links: ["cause", "effect", "conditions", "basis", "revision_reason"],
+    conclusions: ["statement", "basis", "revision_reason"],
+    open_issues: ["question", "basis", "significance", "resolution"],
+    system_conditions: ["statement", "type", "basis", "significance", "revision_reason"],
+    influence_options: ["statement", "type", "expected_effect", "prerequisites", "basis", "feasibility", "user_position", "revision_reason"],
+    perspectives: ["subject", "objective", "type", "basis", "prerequisites", "significance", "revision_reason"]
+  };
+
+  const linkFields = {
+    causal_links: ["related_links"],
+    conclusions: ["related_links"],
+    open_issues: ["related_links", "related_conclusions"],
+    system_conditions: ["related_links", "dependencies"],
+    influence_options: ["target_conditions", "related_links"],
+    perspectives: ["related_links", "related_issues", "related_conditions", "related_influences"]
+  };
+
+  const statusFields = [
+    "causal_links", "conclusions", "open_issues", "system_conditions", "perspectives"
+  ];
+
+  const ownField = (value, key) => Object.prototype.hasOwnProperty.call(value, key);
+  const resultOf = errors => ({ok: errors.length === 0, errors});
+  const prefixedErrors = (errors, prefix) => errors.map(error => ({
+    ...error,
+    path: error.path ? `${prefix}${error.path.startsWith("[") ? "" : "."}${error.path}` : prefix
+  }));
+
+  function validateOperationStructure(value) {
+    return validateStructure(value, operation);
+  }
+
+  // Internal: the operation must already have passed its structural check.
+  function checkOperationPayload(value) {
+    const errors = [];
+    const {operation_type: type, target_field: field, target_id: id, payload} = value;
+    const isCollection = collectionFields.includes(field);
+    const target = state.properties[field];
+    const targetSpec = isCollection ? target.items : target;
+    let spec = null;
+
+    if (!value.operation_id.trim()) {
+      errors.push({path: "operation_id", code: "empty_id"});
+    }
+    if (isCollection && type !== "add") {
+      if (!id.trim()) errors.push({path: "target_id", code: "empty_id"});
+    } else if (id !== "") {
+      errors.push({path: "target_id", code: "unexpected_target_id"});
+    }
+
+    switch (type) {
+      case "add":
+        if (isCollection) {
+          spec = object({item: targetSpec});
+        } else if (ownField(addFields, field)) {
+          const fields = addFields[field];
+          const itemSpec = fields.includes(payload.field)
+            ? targetSpec.properties[payload.field].items : string;
+          spec = object({field: choice(fields), item: itemSpec});
+        }
+        break;
+      case "refine":
+      case "revise":
+        if (type === "refine" && ["current_subject", "subject_relation"].includes(field)) {
+          spec = object({value: targetSpec});
+        } else if (ownField(refineFields, field)) {
+          const properties = Object.fromEntries(refineFields[field].map(
+            key => [key, targetSpec.properties[key]]
+          ));
+          spec = object({changes: {...object(properties), required: [], minProperties: 1}});
+        }
+        break;
+      case "change_status":
+        if (statusFields.includes(field)) {
+          const properties = {status: targetSpec.properties.status};
+          if (field === "conclusions") properties.status_evidence = string;
+          spec = object(properties);
+        }
+        break;
+      case "link":
+      case "unlink":
+        if (ownField(linkFields, field)) {
+          spec = object({field: choice(linkFields[field]), reference_id: string});
+        }
+        break;
+      case "archive":
+        if (isCollection) spec = object({});
+        break;
+      case "change_topic":
+        if (field === "interest") spec = object({interest});
+        break;
+    }
+
+    if (!spec) {
+      errors.push({path: "target_field", code: "invalid_operation_target"});
+      return resultOf(errors);
+    }
+
+    const shape = validateStructure(payload, spec);
+    errors.push(...prefixedErrors(shape.errors, "payload"));
+    if (shape.ok) {
+      if (type === "add" && isCollection && !payload.item.id.trim()) {
+        errors.push({path: "payload.item.id", code: "empty_id"});
+      }
+      if ((type === "link" || type === "unlink") && !payload.reference_id.trim()) {
+        errors.push({path: "payload.reference_id", code: "empty_id"});
+      }
+    }
+    return resultOf(errors);
+  }
+
+  function validateOperationPayload(value) {
+    const structure = validateOperationStructure(value);
+    return structure.ok ? checkOperationPayload(value) : structure;
+  }
+
+  function validateOperationResult(value) {
+    return validateStructure(value, operation_result);
+  }
+
+  function validatePackageStructure(value) {
+    return validateStructure(value, operation_package);
+  }
+
+  // Internal package relations are checked only after structural validation.
+  function validatePackageRelations(value) {
+    const structure = validatePackageStructure(value);
+    if (!structure.ok) return structure;
+    const errors = [];
+    const ids = new Set();
+    const resultIds = new Set();
+
+    for (const field of ["package_id", "cycle_id", "base_state_version"]) {
+      if (!value[field].trim()) errors.push({path: field, code: "empty_id"});
+    }
+    value.operations.forEach((op, i) => {
+      const path = `operations[${i}].operation_id`;
+      if (!op.operation_id.trim()) errors.push({path, code: "empty_id"});
+      else if (ids.has(op.operation_id)) errors.push({path, code: "duplicate_id"});
+      else ids.add(op.operation_id);
+    });
+    value.operations.forEach((op, i) => {
+      const seen = new Set();
+      op.related_operations.forEach((relation, j) => {
+        const path = `operations[${i}].related_operations[${j}]`;
+        if (!ids.has(relation.operation_id)) {
+          errors.push({path: `${path}.operation_id`, code: "missing_reference"});
+        }
+        const key = JSON.stringify([relation.type, relation.operation_id]);
+        if (seen.has(key)) errors.push({path, code: "duplicate_reference"});
+        seen.add(key);
+      });
+    });
+    value.operation_results.forEach((item, i) => {
+      const path = `operation_results[${i}].operation_id`;
+      if (!ids.has(item.operation_id)) errors.push({path, code: "missing_reference"});
+      if (resultIds.has(item.operation_id)) errors.push({path, code: "duplicate_id"});
+      resultIds.add(item.operation_id);
+    });
+
+    if (value.status === null) {
+      if (value.result_state_version !== null) {
+        errors.push({path: "result_state_version", code: "unexpected_result"});
+      }
+      if (value.operation_results.length !== 0) {
+        errors.push({path: "operation_results", code: "unexpected_result"});
+      }
+    } else {
+      if (value.result_state_version === null || !value.result_state_version.trim()) {
+        errors.push({path: "result_state_version", code: "missing_result_version"});
+      }
+      value.operations.forEach((op, i) => {
+        if (!resultIds.has(op.operation_id)) {
+          errors.push({path: `operations[${i}].operation_id`, code: "missing_operation_result"});
+        }
+      });
+    }
+    return resultOf(errors);
+  }
+
+  function validateOperationPackage(value) {
+    const structure = validatePackageStructure(value);
+    if (!structure.ok) return {ok: false, structure, payloads: null, relations: null};
+
+    const payloads = resultOf(value.operations.flatMap((op, i) =>
+      prefixedErrors(checkOperationPayload(op).errors, `operations[${i}]`)
+    ));
+    if (!payloads.ok) return {ok: false, structure, payloads, relations: null};
+
+    const relations = validatePackageRelations(value);
+    return {ok: relations.ok, structure, payloads, relations};
+  }
+
   return {
     state,
     emptyState,
     validateStructure,
     validateRelations,
-    validateState
+    validateState,
+    operation_relation,
+    operation,
+    diagnostic_record,
+    operation_result,
+    operation_package,
+    validateOperationStructure,
+    validateOperationPayload,
+    validateOperationResult,
+    validatePackageStructure,
+    validatePackageRelations,
+    validateOperationPackage
   };
 })();
