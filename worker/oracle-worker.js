@@ -5140,5 +5140,26 @@ const STRATEGIC_ANALYSIS_V02 = (() => {
 
   const open_issues = array(open_issue);
 
+  const system_condition = object({
+    id: string,
+    statement: string,
+    type: array(string),
+    basis: string,
+    source: string,
+    related_links: array(string),
+    dependencies: array(string),
+    significance: string,
+    status: choice([
+      "fulfilled",
+      "partially_fulfilled",
+      "unfulfilled",
+      "unknown",
+      "not_applicable"
+    ]),
+    revision_reason: string
+  });
+
+  const system_conditions = array(system_condition);
+
   return {};
 })();
