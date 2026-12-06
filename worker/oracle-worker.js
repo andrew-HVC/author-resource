@@ -5900,6 +5900,280 @@ const STRATEGIC_ANALYSIS_V02 = (() => {
     };
   }
 
+  // 2.4–2.6: information structures and formal validation only.
+  const response_finding = object({
+    statement: string,
+    evidence: string,
+    origin: choice(["oracle", "user"])
+  });
+  const criterion_assessment = object({
+    criterion_id: string,
+    status: choice(["fulfilled", "partially_fulfilled", "unfulfilled", "undetermined"]),
+    evidence: string,
+    reason: string
+  });
+  const unfulfilled_objective = object({
+    objective: string,
+    reason: string
+  });
+  const strategic_result = object({
+    id: string,
+    cycle_id: string,
+    task_id: {...string, nullable: true},
+    state_version: string,
+    response_id: string,
+    summary: string,
+    achievements: array(response_finding),
+    criteria_assessment: array(criterion_assessment),
+    additional_results: array(response_finding),
+    unfulfilled_objectives: array(unfulfilled_objective),
+    limitations: array(response_finding),
+    status: choice(["completed", "partially_completed", "not_completed", "undetermined", "not_applicable"])
+  });
+
+  // The existing task stores ordered strings. IDs are derived from the
+  // immutable task's criterion positions, not assigned by the analyzer.
+  const criterionId = index => "criterion_" + (index + 1);
+
+  const continuity_violation = object({
+    id: string,
+    type: choice([
+      "interest_loss", "position_distortion", "causal_discontinuity",
+      "unjustified_revision", "false_acceptance", "redundant_return",
+      "premature_transition", "issue_loss", "strategic_substitution",
+      "unsupported_result"
+    ]),
+    description: string,
+    basis: string
+  });
+  const continuity_action = object({
+    id: string,
+    violation_id: string,
+    type: choice(["allow", "correct", "regenerate", "block", "defer", "record"]),
+    reason: string
+  });
+  const continuity_action_result = object({
+    action_id: string,
+    result: string
+  });
+  const continuity_check = object({
+    id: string,
+    cycle_id: string,
+    checkpoint: choice(["package_A", "strategic_task", "response", "strategic_result", "package_B"]),
+    state_version: string,
+    target_id: string,
+    status: choice(["passed", "corrected", "unresolved", "undetermined", "not_checked"]),
+    violations: array(continuity_violation),
+    actions: array(continuity_action),
+    action_results: array(continuity_action_result)
+  });
+  const navigation_option = object({
+    id: string,
+    subject: string,
+    objective: string,
+    basis: string,
+    related_perspectives: array(string),
+    related_issues: array(string),
+    prerequisites: array(string),
+    presentation: string
+  });
+  const navigation = object({
+    id: string,
+    cycle_id: string,
+    state_version: string,
+    options: array(navigation_option)
+  });
+
+  const nonblank = value => typeof value === "string" && value.trim().length > 0;
+  function requireTexts(value, fields, errors, prefix = "") {
+    for (const field of fields) {
+      if (!nonblank(value[field])) {
+        errors.push({path: prefix + field, code: "empty_value"});
+      }
+    }
+  }
+  function checkUniqueValues(values, path, errors) {
+    const seen = new Set();
+    values.forEach((value, i) => {
+      if (!nonblank(value)) errors.push({path: path + "[" + i + "]", code: "empty_value"});
+      if (seen.has(value)) errors.push({path: path + "[" + i + "]", code: "duplicate_value"});
+      seen.add(value);
+    });
+  }
+  function checkIdentifiers(value, context, fields, errors) {
+    if (!context || fields.some(field => !nonblank(context[field]))) {
+      errors.push({path: "context", code: "invalid_context"});
+      return false;
+    }
+    for (const field of fields) {
+      if (value[field] !== context[field]) {
+        errors.push({path: field, code: field + "_mismatch"});
+      }
+    }
+    return true;
+  }
+  function checkContextState(context, errors) {
+    const checked = validateState(context?.state);
+    if (!checked.ok) {
+      errors.push(...prefixedErrors(checked.structure.errors, "context.state"));
+      errors.push(...prefixedErrors(checked.relations?.errors ?? [], "context.state"));
+    }
+    return checked.ok;
+  }
+  function validateObject(value, context, spec, requirementsCheck, contextCheck) {
+    const structure = validateStructure(value, spec);
+    if (!structure.ok) return {ok: false, structure, requirements: null, context: null};
+    const requirements = requirementsCheck(value);
+    if (!requirements.ok) return {ok: false, structure, requirements, context: null};
+    const checkedContext = contextCheck(value, context);
+    return {ok: checkedContext.ok, structure, requirements, context: checkedContext};
+  }
+
+  function resultRequirements(value) {
+    const errors = [];
+    requireTexts(value, ["id", "cycle_id", "state_version", "response_id", "summary"], errors);
+    if (value.task_id === null) {
+      if (value.status !== "not_applicable" || value.criteria_assessment.length !== 0 ||
+          value.unfulfilled_objectives.length !== 0) {
+        errors.push({path: "task_id", code: "invalid_fallback_result"});
+      }
+    } else {
+      if (!nonblank(value.task_id)) errors.push({path: "task_id", code: "empty_value"});
+      if (value.status === "not_applicable") errors.push({path: "status", code: "invalid_task_status"});
+      if (!value.criteria_assessment.length) errors.push({path: "criteria_assessment", code: "empty_array"});
+    }
+    for (const field of ["achievements", "additional_results", "limitations"]) {
+      value[field].forEach((item, i) => {
+        const prefix = field + "[" + i + "].";
+        requireTexts(item, ["statement", "evidence"], errors, prefix);
+        if (field !== "limitations" && item.origin !== "oracle") {
+          errors.push({path: prefix + "origin", code: "user_fact_not_oracle_result"});
+        }
+      });
+    }
+    checkUniqueValues(value.criteria_assessment.map(item => item.criterion_id), "criteria_assessment", errors);
+    value.criteria_assessment.forEach((item, i) => {
+      const prefix = "criteria_assessment[" + i + "].";
+      requireTexts(item, ["reason"], errors, prefix);
+      if (["fulfilled", "partially_fulfilled"].includes(item.status)) {
+        requireTexts(item, ["evidence"], errors, prefix);
+      }
+    });
+    value.unfulfilled_objectives.forEach((item, i) =>
+      requireTexts(item, ["objective", "reason"], errors, "unfulfilled_objectives[" + i + "]."));
+    return resultOf(errors);
+  }
+
+  function resultContext(value, context) {
+    const errors = [];
+    if (!checkIdentifiers(value, context, ["cycle_id", "state_version", "response_id"], errors)) return resultOf(errors);
+    if (!nonblank(context.response_text) || !ownField(context, "task")) {
+      errors.push({path: "context", code: "invalid_context"});
+      return resultOf(errors);
+    }
+    if (!checkContextState(context, errors)) return resultOf(errors);
+    if (context.task === null) {
+      if (value.task_id !== null) errors.push({path: "task_id", code: "unexpected_task"});
+    } else {
+      const taskCheck = validateStrategicTask(context.task, context);
+      if (!taskCheck.ok) {
+        errors.push({path: "context.task", code: "invalid_task"});
+        for (const section of ["structure", "requirements", "context"]) {
+          errors.push(...prefixedErrors(taskCheck[section]?.errors ?? [], "context.task"));
+        }
+        return resultOf(errors);
+      }
+      if (value.task_id !== context.task.id) errors.push({path: "task_id", code: "task_mismatch"});
+      const expected = new Set(context.task.completion_criteria.map((_, i) => criterionId(i)));
+      const actual = new Set(value.criteria_assessment.map(item => item.criterion_id));
+      value.criteria_assessment.forEach((item, i) => {
+        if (!expected.has(item.criterion_id)) errors.push({path: "criteria_assessment[" + i + "].criterion_id", code: "missing_reference"});
+      });
+      for (const id of expected) {
+        if (!actual.has(id)) errors.push({path: "criteria_assessment", code: "missing_criterion_assessment", criterion_id: id});
+      }
+    }
+    for (const field of ["achievements", "additional_results", "limitations", "criteria_assessment"]) {
+      value[field].forEach((item, i) => {
+        if (nonblank(item.evidence) && !context.response_text.includes(item.evidence)) {
+          errors.push({path: field + "[" + i + "].evidence", code: "evidence_not_in_response"});
+        }
+      });
+    }
+    return resultOf(errors);
+  }
+
+  function validateResultStructure(value) { return validateStructure(value, strategic_result); }
+  function validateStrategicResult(value, context) {
+    return validateObject(value, context, strategic_result, resultRequirements, resultContext);
+  }
+
+  function continuityRequirements(value) {
+    const errors = [];
+    requireTexts(value, ["id", "cycle_id", "state_version", "target_id"], errors);
+    checkUniqueValues(value.violations.map(item => item.id), "violations", errors);
+    checkUniqueValues(value.actions.map(item => item.id), "actions", errors);
+    checkUniqueValues(value.action_results.map(item => item.action_id), "action_results", errors);
+    const violations = new Set(value.violations.map(item => item.id));
+    const actions = new Set(value.actions.map(item => item.id));
+    value.violations.forEach((item, i) => requireTexts(item, ["description", "basis"], errors, "violations[" + i + "]."));
+    value.actions.forEach((item, i) => {
+      requireTexts(item, ["reason"], errors, "actions[" + i + "].");
+      if (!violations.has(item.violation_id)) errors.push({path: "actions[" + i + "].violation_id", code: "missing_reference"});
+    });
+    value.action_results.forEach((item, i) => {
+      requireTexts(item, ["result"], errors, "action_results[" + i + "].");
+      if (!actions.has(item.action_id)) errors.push({path: "action_results[" + i + "].action_id", code: "missing_reference"});
+    });
+    if (value.status === "not_checked" && (value.violations.length || value.actions.length || value.action_results.length)) {
+      errors.push({path: "status", code: "unchecked_with_results"});
+    }
+    if (value.status === "passed" && value.violations.length) errors.push({path: "status", code: "passed_with_violations"});
+    if (["corrected", "unresolved"].includes(value.status) && !value.violations.length) errors.push({path: "violations", code: "empty_array"});
+    if (value.status === "corrected" && !value.action_results.length) errors.push({path: "action_results", code: "empty_array"});
+    return resultOf(errors);
+  }
+  function continuityContext(value, context) {
+    const errors = [];
+    checkIdentifiers(value, context, ["cycle_id", "state_version", "checkpoint", "target_id"], errors);
+    return resultOf(errors);
+  }
+  function validateContinuityStructure(value) { return validateStructure(value, continuity_check); }
+  function validateContinuityCheck(value, context) {
+    return validateObject(value, context, continuity_check, continuityRequirements, continuityContext);
+  }
+
+  function navigationRequirements(value) {
+    const errors = [];
+    requireTexts(value, ["id", "cycle_id", "state_version"], errors);
+    checkUniqueValues(value.options.map(item => item.id), "options", errors);
+    value.options.forEach((item, i) => {
+      const prefix = "options[" + i + "].";
+      requireTexts(item, ["subject", "objective", "basis", "presentation"], errors, prefix);
+      for (const field of ["related_perspectives", "related_issues"]) {
+        checkUniqueValues(item[field], prefix + field, errors);
+      }
+    });
+    return resultOf(errors);
+  }
+  function navigationContext(value, context) {
+    const errors = [];
+    if (!checkIdentifiers(value, context, ["cycle_id", "state_version"], errors)) return resultOf(errors);
+    if (!checkContextState(context, errors)) return resultOf(errors);
+    const targets = {related_perspectives: "perspectives", related_issues: "open_issues"};
+    for (const [field, target] of Object.entries(targets)) {
+      const ids = new Set(context.state[target].map(item => item.id));
+      value.options.forEach((item, i) => item[field].forEach((id, j) => {
+        if (!ids.has(id)) errors.push({path: "options[" + i + "]." + field + "[" + j + "]", code: "missing_reference"});
+      }));
+    }
+    return resultOf(errors);
+  }
+  function validateNavigationStructure(value) { return validateStructure(value, navigation); }
+  function validateNavigation(value, context) {
+    return validateObject(value, context, navigation, navigationRequirements, navigationContext);
+  }
+
   return {
     state,
     emptyState,
@@ -5921,6 +6195,23 @@ const STRATEGIC_ANALYSIS_V02 = (() => {
     validateTaskStructure,
     validateTaskRequirements,
     validateTaskContext,
-    validateStrategicTask
+    validateStrategicTask,
+    response_finding,
+    criterion_assessment,
+    unfulfilled_objective,
+    strategic_result,
+    criterionId,
+    continuity_violation,
+    continuity_action,
+    continuity_action_result,
+    continuity_check,
+    navigation_option,
+    navigation,
+    validateResultStructure,
+    validateStrategicResult,
+    validateContinuityStructure,
+    validateContinuityCheck,
+    validateNavigationStructure,
+    validateNavigation
   };
 })();
