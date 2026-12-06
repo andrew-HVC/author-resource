@@ -5228,5 +5228,34 @@ const STRATEGIC_ANALYSIS_V02 = (() => {
     perspectives
   });
 
-  return {state};
+  const emptyState = () => ({
+    interest: {
+      original: "",
+      refined: "",
+      nature: ["uncertain"],
+      evidence: [],
+      revision_reason: ""
+    },
+    current_subject: "",
+    subject_relation: {
+      type: "uncertain",
+      description: "",
+      evidence: ""
+    },
+    initial_position: {
+      original: "",
+      current: "",
+      known_facts: [],
+      unknown_factors: [],
+      revision_reason: ""
+    },
+    causal_links: [],
+    conclusions: [],
+    open_issues: [],
+    system_conditions: [],
+    influence_options: [],
+    perspectives: []
+  });
+
+  return {state, emptyState};
 })();
