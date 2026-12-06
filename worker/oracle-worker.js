@@ -5161,5 +5161,25 @@ const STRATEGIC_ANALYSIS_V02 = (() => {
 
   const system_conditions = array(system_condition);
 
+  const influence_option = object({
+    id: string,
+    statement: string,
+    type: array(choice([
+      "direct",
+      "indirect",
+      "collective"
+    ])),
+    target_conditions: array(string),
+    related_links: array(string),
+    expected_effect: string,
+    prerequisites: array(string),
+    basis: string,
+    feasibility: string,
+    user_position: string,
+    revision_reason: string
+  });
+
+  const influence_options = array(influence_option);
+
   return {};
 })();
