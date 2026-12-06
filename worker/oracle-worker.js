@@ -5418,10 +5418,31 @@ const STRATEGIC_ANALYSIS_V02 = (() => {
     };
   }
 
+  function validateState(value) {
+    const structure = validateStructure(value, state);
+
+    if (!structure.ok) {
+      return {
+        ok: false,
+        structure,
+        relations: null
+      };
+    }
+
+    const relations = validateRelations(value);
+
+    return {
+      ok: relations.ok,
+      structure,
+      relations
+    };
+  }
+
   return {
     state,
     emptyState,
     validateStructure,
-    validateRelations
+    validateRelations,
+    validateState
   };
 })();
