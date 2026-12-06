@@ -5120,5 +5120,25 @@ const STRATEGIC_ANALYSIS_V02 = (() => {
 
   const conclusions = array(conclusion);
 
+  const open_issue = object({
+    id: string,
+    question: string,
+    origin: string,
+    basis: string,
+    related_links: array(string),
+    related_conclusions: array(string),
+    significance: string,
+    status: choice([
+      "open",
+      "partially_resolved",
+      "resolved",
+      "deferred",
+      "irrelevant"
+    ]),
+    resolution: string
+  });
+
+  const open_issues = array(open_issue);
+
   return {};
 })();
