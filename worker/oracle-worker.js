@@ -6174,6 +6174,310 @@ const STRATEGIC_ANALYSIS_V02 = (() => {
     return validateObject(value, context, navigation, navigationRequirements, navigationContext);
   }
 
+  // Stage 3: storage-independent, deterministic state transition.
+  const cloneRecord = value => JSON.parse(JSON.stringify(value));
+  const canonicalRecord = value => Array.isArray(value)
+    ? "[" + value.map(canonicalRecord).join(",") + "]"
+    : value !== null && typeof value === "object"
+      ? "{" + Object.keys(value).sort().map(k => JSON.stringify(k) + ":" + canonicalRecord(value[k])).join(",") + "}"
+      : JSON.stringify(value);
+  const sameRecord = (a, b) => canonicalRecord(a) === canonicalRecord(b);
+  const executionDiagnostic = (code, operation_id = "", details = "", path = "") =>
+    ({path, code, operation_id, details});
+  const opResult = (op, status, code, details = "") => ({
+    operation_id: op.operation_id, status, reason: code,
+    diagnostics: code ? [executionDiagnostic(code, op.operation_id, details)] : []
+  });
+  const refTargetsV02 = {
+    related_links: "causal_links", related_conclusions: "conclusions",
+    related_issues: "open_issues", related_conditions: "system_conditions",
+    dependencies: "system_conditions", target_conditions: "system_conditions",
+    related_influences: "influence_options"
+  };
+  const itemKey = (field, id = "") => JSON.stringify([field, id]);
+  const operationKey = op => itemKey(op.target_field,
+    collectionFields.includes(op.target_field)
+      ? (op.operation_type === "add" ? op.payload.item.id : op.target_id) : "");
+  function referencedItems(op) {
+    const refs = [];
+    if (op.operation_type === "add" && collectionFields.includes(op.target_field)) {
+      for (const [field, target] of Object.entries(refTargetsV02)) {
+        for (const id of op.payload.item[field] ?? []) refs.push(itemKey(target, id));
+      }
+    } else if (op.operation_type === "link") {
+      refs.push(itemKey(refTargetsV02[op.payload.field], op.payload.reference_id));
+    }
+    return refs;
+  }
+  function operationWrites(op) {
+    const p = op.payload;
+    switch (op.operation_type) {
+      case "add": return collectionFields.includes(op.target_field)
+        ? [["$new", p.item]] : [["$append:" + p.field + ":" + canonicalRecord(p.item), p.item]];
+      case "refine": case "revise": return ownField(p, "changes")
+        ? Object.entries(p.changes) : [["$value", p.value]];
+      case "change_status": return Object.entries(p);
+      case "link": case "unlink": return [["$ref:" + p.field + ":" + p.reference_id, op.operation_type]];
+      case "archive": return [["$archive", true]];
+      case "change_topic": return [["$topic", p.interest]];
+      default: return [];
+    }
+  }
+  function operationsConflict(a, b) {
+    const ka = operationKey(a), kb = operationKey(b);
+    const ta = a.operation_type, tb = b.operation_type;
+    if (ta === "archive" && referencedItems(b).includes(ka) ||
+        tb === "archive" && referencedItems(a).includes(kb)) return true;
+    if (ka !== kb) return false;
+    if (ta === "archive" || tb === "archive") return ta !== tb;
+    if (ta === "change_topic" || tb === "change_topic") {
+      return ta !== tb || !sameRecord(a.payload, b.payload);
+    }
+    const aw = operationWrites(a), bw = operationWrites(b);
+    return aw.some(([k, x]) => bw.some(([l, y]) => {
+      if (k === l) return !sameRecord(x, y);
+      if (k.startsWith("$append:" + l + ":") || l.startsWith("$append:" + k + ":")) return true;
+      return false;
+    }));
+  }
+  function operationPolicy(op, stage) {
+    if (!nonblank(op.reason) || !nonblank(op.source) ||
+        !op.evidence.length || op.evidence.some(x => !nonblank(x))) return "missing_grounds";
+    const p = op.payload, field = op.target_field, type = op.operation_type;
+    if (stage === "B") {
+      if (["initial_position", "interest", "current_subject", "subject_relation"].includes(field)) {
+        return "stage_B_user_state_change";
+      }
+      if (field === "conclusions") {
+        if (type === "add" && (p.item.origin !== "oracle" || p.item.status !== "proposed")) return "stage_B_invalid_conclusion";
+        if (type === "change_status" && ["accepted", "rejected"].includes(p.status)) return "stage_B_user_acceptance";
+      }
+    }
+    if (type === "change_status" && field === "conclusions" && !nonblank(p.status_evidence)) return "missing_status_evidence";
+    return null;
+  }
+  function applySingleOperation(working, archives, op) {
+    const p = op.payload, field = op.target_field, type = op.operation_type;
+    const collection = collectionFields.includes(field);
+    const index = collection ? working[field].findIndex(x => x.id === (type === "add" ? p.item.id : op.target_id)) : -1;
+    const target = collection ? working[field][index] : working[field];
+    if (type !== "add" && collection && index < 0) return {status:"rejected", code:"missing_target"};
+    if (type === "add") {
+      if (collection) {
+        if (index >= 0) return sameRecord(target,p.item)
+          ? {status:"redundant",code:"already_present"} : {status:"rejected",code:"id_collision"};
+        if (archives.some(a => a.field === field && a.item.id === p.item.id)) return {status:"rejected",code:"archived_id"};
+        if (working[field].some(x => sameRecord({...x,id:""}, {...p.item,id:""}))) return {status:"redundant",code:"duplicate_item"};
+        working[field].push(cloneRecord(p.item));
+      } else {
+        if (target[p.field].includes(p.item)) return {status:"redundant",code:"already_present"};
+        target[p.field].push(p.item);
+      }
+    } else if (type === "refine" || type === "revise") {
+      if (ownField(p,"value")) {
+        if (sameRecord(target,p.value)) return {status:"redundant",code:"already_present"};
+        working[field] = cloneRecord(p.value);
+      } else {
+        if (Object.entries(p.changes).every(([k,v]) => sameRecord(target[k],v))) return {status:"redundant",code:"already_present"};
+        Object.assign(target,cloneRecord(p.changes));
+      }
+    } else if (type === "change_status") {
+      if (Object.entries(p).every(([k,v]) => sameRecord(target[k],v))) return {status:"redundant",code:"already_present"};
+      Object.assign(target,cloneRecord(p));
+    } else if (type === "link" || type === "unlink") {
+      const pos = target[p.field].indexOf(p.reference_id);
+      if (type === "link") {
+        if (pos >= 0) return {status:"redundant",code:"already_linked"};
+        target[p.field].push(p.reference_id);
+      } else {
+        if (pos < 0) return {status:"redundant",code:"already_unlinked"};
+        target[p.field].splice(pos,1);
+      }
+    } else if (type === "archive") {
+      archives.push({field,item:cloneRecord(target),operation_id:op.operation_id,reason:op.reason,evidence:cloneRecord(op.evidence),source:op.source});
+      working[field].splice(index,1);
+    } else if (type === "change_topic") {
+      if (working.subject_relation.type !== "topic_change") return {status:"deferred",code:"topic_change_not_established"};
+      if (sameRecord(target,p.interest)) return {status:"redundant",code:"already_present"};
+      working[field] = cloneRecord(p.interest);
+    } else return {status:"rejected",code:"unknown_operation"};
+    return {status:"applied",code:""};
+  }
+
+  // No storage writes: caller supplies a checked base snapshot and receives a candidate.
+  function executeOperationPackage(baseState, packet, context, previousArchives = []) {
+    const failure = (code, diagnostics = []) => ({
+      ok:false, state:cloneRecord(baseState), archives:cloneRecord(previousArchives),
+      package:null, diagnostics:[executionDiagnostic(code), ...diagnostics]
+    });
+    const baseCheck = validateState(baseState);
+    if (!baseCheck.ok) return failure("invalid_base_state");
+    const shape = validatePackageStructure(packet);
+    if (!shape.ok) return failure("invalid_package_structure",shape.errors.map(e => executionDiagnostic(e.code,"","",e.path)));
+    const relationCheck = validatePackageRelations(packet);
+    if (!relationCheck.ok) return failure("invalid_package_relations",relationCheck.errors.map(e => executionDiagnostic(e.code,"","",e.path)));
+    if (!context || !nonblank(context.cycle_id) || !nonblank(context.state_version) || !nonblank(context.next_version) ||
+        context.next_version === context.state_version || !["A","B"].includes(context.stage) ||
+        packet.cycle_id !== context.cycle_id || packet.stage !== context.stage ||
+        packet.base_state_version !== context.state_version || packet.status !== null || packet.diagnostics.length) return failure("package_context_mismatch");
+    if (!Array.isArray(previousArchives)) return failure("invalid_archives");
+    let working = cloneRecord(baseState), archives = cloneRecord(previousArchives);
+    const ops = new Map(packet.operations.map(op => [op.operation_id,op]));
+    const outcomes = new Map(), parents = new Map(), dependencies = new Map(), hardDependencies = new Map();
+    for (const [id,op] of ops) {
+      parents.set(id,id); dependencies.set(id,new Set()); hardDependencies.set(id,new Set());
+      const p = validateOperationPayload(op);
+      if (!p.ok) outcomes.set(id,opResult(op,"rejected","invalid_payload",JSON.stringify(p.errors)));
+      else {
+        const problem = operationPolicy(op,packet.stage);
+        if (problem) outcomes.set(id,opResult(op,"rejected",problem));
+      }
+    }
+    function root(id) { let current=id; while (parents.get(current)!==current) current=parents.get(current); return current; }
+    function union(a,b) { const x=root(a),y=root(b); if(x!==y) parents.set(x<y?y:x,x<y?x:y); }
+    for (const [id,op] of ops) for (const rel of op.related_operations) {
+      if (rel.type === "atomic_group") union(id,rel.operation_id);
+      if (rel.type === "dependency") { dependencies.get(id).add(rel.operation_id); hardDependencies.get(id).add(rel.operation_id); }
+    }
+    const valid = [...ops.values()].filter(op => !outcomes.has(op.operation_id));
+    const newItems = new Map(), topicSignals = valid.filter(op => op.operation_type === "refine" && op.target_field === "subject_relation" && op.payload.value.type === "topic_change");
+    for (const op of valid) if (op.operation_type === "add" && collectionFields.includes(op.target_field)) {
+      const k=operationKey(op); if (!newItems.has(k)) newItems.set(k,[]);
+      newItems.get(k).push(op.operation_id);
+    }
+    const activeKeys = new Set(collectionFields.flatMap(field => baseState[field].map(item => itemKey(field,item.id))));
+    for (const op of valid) {
+      const id=op.operation_id, own=operationKey(op);
+      const needed=referencedItems(op).filter(k=>!activeKeys.has(k));
+      if (collectionFields.includes(op.target_field) && op.operation_type !== "add" && !activeKeys.has(own)) needed.push(own);
+      for (const key of needed) for (const producer of newItems.get(key) ?? []) if (producer!==id) dependencies.get(id).add(producer);
+      if (op.operation_type === "change_topic") {
+        if (!topicSignals.length) outcomes.set(id,opResult(op,"deferred","topic_change_not_established"));
+        for (const signal of topicSignals) { dependencies.get(id).add(signal.operation_id); hardDependencies.get(id).add(signal.operation_id); }
+      }
+      if (op.operation_type === "revise" && op.target_field === "conclusions") {
+        const old=baseState.conclusions.find(x=>x.id===op.target_id);
+        if (old?.status === "accepted" && ownField(op.payload.changes,"statement") && old.statement!==op.payload.changes.statement) {
+          const resets=valid.filter(x=>x.operation_type==="change_status" && operationKey(x)===own && x.payload.status!=="accepted");
+          if (!resets.length) outcomes.set(id,opResult(op,"deferred","accepted_conclusion_requires_status_review"));
+          for(const reset of resets) union(id,reset.operation_id);
+        }
+      }
+    }
+    // Archiving an active target depends on explicit removal of all its inbound links.
+    for (const op of valid.filter(x=>x.operation_type==="archive")) {
+      const key=operationKey(op);
+      for (const field of collectionFields) for (const item of baseState[field]) {
+        for (const [linkField,target] of Object.entries(refTargetsV02)) {
+          if (!Array.isArray(item[linkField]) || !item[linkField].some(id=>itemKey(target,id)===key)) continue;
+          if (itemKey(field,item.id)===key) continue;
+          const removals=valid.filter(x=>operationKey(x)===itemKey(field,item.id) &&
+            (x.operation_type==="archive" || x.operation_type==="unlink" && x.payload.field===linkField && itemKey(target,x.payload.reference_id)===key));
+          for(const remove of removals) dependencies.get(op.operation_id).add(remove.operation_id);
+        }
+      }
+    }
+    for(let i=0;i<valid.length;i++) for(let j=i+1;j<valid.length;j++) {
+      const a=valid[i],b=valid[j];
+      if(operationsConflict(a,b)) {
+        outcomes.set(a.operation_id,opResult(a,"rejected","operation_conflict",b.operation_id));
+        outcomes.set(b.operation_id,opResult(b,"rejected","operation_conflict",a.operation_id));
+      }
+    }
+    const groups=new Map();
+    for(const id of ops.keys()) {const g=root(id);if(!groups.has(g))groups.set(g,[]);groups.get(g).push(id);}
+    const successful=id=>["applied","redundant"].includes(outcomes.get(id)?.status);
+    const pending=new Set(groups.keys());
+    while(pending.size) {
+      let progressed=false;
+      for(const g of [...pending].sort()) {
+        const ids=groups.get(g);
+        const external=[...new Set(ids.flatMap(id=>[...dependencies.get(id)].filter(dep=>root(dep)!==g)))];
+        if(external.some(dep=>pending.has(root(dep)))) continue;
+        pending.delete(g); progressed=true;
+        if(ids.some(id=>outcomes.has(id)) || external.some(dep=>!successful(dep))) {
+          for(const id of ids) if(!outcomes.has(id)) outcomes.set(id,opResult(ops.get(id),"deferred","dependency_or_group_failed"));
+          continue;
+        }
+        const localState=cloneRecord(working),localArchives=cloneRecord(archives),remaining=new Set(ids),localResults=new Map();
+        let bad=false;
+        while(remaining.size) {
+          const ready=[...remaining].filter(id=>[...hardDependencies.get(id)].every(dep=>!remaining.has(dep)));
+          if(!ready.length){bad=true;break;}
+          ready.sort((a,b)=>(ops.get(a).operation_type==="add"?0:1)-(ops.get(b).operation_type==="add"?0:1)||(a<b?-1:a>b?1:0));
+          const id=ready[0];remaining.delete(id);
+          const op=ops.get(id);
+          const applied=applySingleOperation(localState,localArchives,op);
+          localResults.set(id,opResult(op,applied.status,applied.code));
+          if(!["applied","redundant"].includes(applied.status)){bad=true;break;}
+        }
+        const finalCheck=bad?null:validateState(localState);
+        if(bad || !finalCheck.ok) {
+          for(const id of ids) {
+            const result=localResults.get(id);
+            if(result && !["applied","redundant"].includes(result.status)) outcomes.set(id,result);
+            else outcomes.set(id,opResult(ops.get(id),"rejected",bad?"atomic_group_failed":"result_state_invalid",
+              finalCheck?JSON.stringify(finalCheck):""));
+          }
+        } else {
+          working=localState;archives=localArchives;
+          for(const [id,result] of localResults) outcomes.set(id,result);
+        }
+      }
+      if(!progressed) {
+        for(const g of pending)for(const id of groups.get(g))if(!outcomes.has(id))outcomes.set(id,opResult(ops.get(id),"deferred","cyclic_or_blocked_dependency"));
+        break;
+      }
+    }
+    const finalCheck=validateState(working);
+    if(!finalCheck.ok) return failure("result_state_invalid");
+    const operation_results=packet.operations.map(op=>outcomes.get(op.operation_id));
+    const changed=!sameRecord(baseState,working)||!sameRecord(previousArchives,archives);
+    const failed=operation_results.some(x=>!["applied","redundant"].includes(x.status));
+    const completed={...cloneRecord(packet),status:changed?(failed?"partially_applied":"applied"):(failed?"rejected":"unchanged"),
+      operation_results,result_state_version:changed?context.next_version:context.state_version,
+      diagnostics:operation_results.flatMap(x=>x.diagnostics)};
+    return {ok:true,state:working,archives,package:completed,diagnostics:completed.diagnostics};
+  }
+
+  // Pure, serializable version history. Physical durable storage is a separate adapter.
+  function createStateHistory(dialogue_id, version_id, initial = emptyState()) {
+    if (!nonblank(dialogue_id) || !nonblank(version_id) || !validateState(initial).ok) return null;
+    return {dialogue_id,current_version:version_id,versions:[{version_id,parent_version:null,restored_from:null,state:cloneRecord(initial),archives:[]}],packages:[]};
+  }
+  function commitStatePackage(history, packet, context) {
+    const fail=code=>({ok:false,history,diagnostics:[executionDiagnostic(code)]});
+    if(!history || !context || history.dialogue_id!==context.dialogue_id) return fail("dialogue_mismatch");
+    const current=history.versions.find(x=>x.version_id===history.current_version);
+    if(!current || !validateState(current.state).ok) return fail("invalid_current_version");
+    const prior=history.packages.find(x=>x.input.package_id===packet?.package_id);
+    if(prior) {
+      if(!sameRecord(prior.input,packet)) return fail("package_id_collision");
+      return {ok:true,replayed:true,history,package:cloneRecord(prior.output),diagnostics:[]};
+    }
+    if(!nonblank(context.next_version)||history.versions.some(x=>x.version_id===context.next_version)) return fail("version_id_collision");
+    const result=executeOperationPackage(current.state,packet,{...context,state_version:history.current_version},current.archives);
+    if(!result.ok)return {...result,history};
+    const next=cloneRecord(history);
+    if(result.package.result_state_version!==history.current_version) {
+      next.versions.push({version_id:result.package.result_state_version,parent_version:history.current_version,restored_from:null,state:result.state,archives:result.archives});
+      next.current_version=result.package.result_state_version;
+    }
+    next.packages.push({input:cloneRecord(packet),output:cloneRecord(result.package)});
+    return {ok:true,replayed:false,history:next,package:result.package,diagnostics:result.diagnostics};
+  }
+  function restoreStateVersion(history, dialogue_id, target_version, new_version) {
+    const fail=code=>({ok:false,history,diagnostics:[executionDiagnostic(code)]});
+    if(!history||history.dialogue_id!==dialogue_id) return fail("dialogue_mismatch");
+    if(!nonblank(new_version)||history.versions.some(x=>x.version_id===new_version)) return fail("version_id_collision");
+    const target=history.versions.find(x=>x.version_id===target_version);
+    if(!target||!validateState(target.state).ok) return fail("invalid_restore_target");
+    const next=cloneRecord(history);
+    next.versions.push({version_id:new_version,parent_version:history.current_version,restored_from:target_version,state:cloneRecord(target.state),archives:cloneRecord(target.archives)});
+    next.current_version=new_version;
+    return {ok:true,history:next,diagnostics:[]};
+  }
+
   return {
     state,
     emptyState,
@@ -6212,6 +6516,10 @@ const STRATEGIC_ANALYSIS_V02 = (() => {
     validateContinuityStructure,
     validateContinuityCheck,
     validateNavigationStructure,
-    validateNavigation
+    validateNavigation,
+    executeOperationPackage,
+    createStateHistory,
+    commitStatePackage,
+    restoreStateVersion
   };
 })();
