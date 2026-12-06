@@ -5701,6 +5701,205 @@ const STRATEGIC_ANALYSIS_V02 = (() => {
     return {ok: relations.ok, structure, payloads, relations};
   }
 
+  const strategic_task = object({
+    id: string,
+    cycle_id: string,
+    state_version: string,
+    subject: string,
+    objective: string,
+    type: array(choice([
+      "inform",
+      "clarify",
+      "deepen",
+      "expand",
+      "establish_causality",
+      "compare",
+      "critique",
+      "verify",
+      "resolve_issue",
+      "identify_conditions",
+      "identify_influence",
+      "explore_interaction",
+      "synthesize"
+    ])),
+    basis: string,
+    related_links: array(string),
+    related_conclusions: array(string),
+    related_issues: array(string),
+    related_conditions: array(string),
+    related_influences: array(string),
+    related_perspectives: array(string),
+    constraints: array(string),
+    completion_criteria: array(string)
+  });
+
+  const taskReferenceTargets = {
+    related_links: "causal_links",
+    related_conclusions: "conclusions",
+    related_issues: "open_issues",
+    related_conditions: "system_conditions",
+    related_influences: "influence_options",
+    related_perspectives: "perspectives"
+  };
+
+  function validateTaskStructure(value) {
+    return validateStructure(value, strategic_task);
+  }
+
+  function validateTaskRequirements(value) {
+    const structure = validateTaskStructure(value);
+    if (!structure.ok) return structure;
+
+    const errors = [];
+
+    for (const field of [
+      "id", "cycle_id", "state_version",
+      "subject", "objective", "basis"
+    ]) {
+      if (!value[field].trim()) {
+        errors.push({path: field, code: "empty_value"});
+      }
+    }
+
+    for (const field of ["type", "completion_criteria"]) {
+      if (value[field].length === 0) {
+        errors.push({path: field, code: "empty_array"});
+      }
+    }
+
+    for (const field of [
+      "type",
+      ...Object.keys(taskReferenceTargets)
+    ]) {
+      const seen = new Set();
+
+      value[field].forEach((item, i) => {
+        const path = `${field}[${i}]`;
+
+        if (!item.trim()) {
+          errors.push({path, code: "empty_value"});
+        }
+
+        if (seen.has(item)) {
+          errors.push({path, code: "duplicate_value"});
+        }
+
+        seen.add(item);
+      });
+    }
+
+    value.completion_criteria.forEach((item, i) => {
+      if (!item.trim()) {
+        errors.push({
+          path: `completion_criteria[${i}]`,
+          code: "empty_value"
+        });
+      }
+    });
+
+    return resultOf(errors);
+  }
+
+  function validateTaskContext(value, context) {
+    const structure = validateTaskStructure(value);
+    if (!structure.ok) return structure;
+
+    const errors = [];
+
+    if (
+      !context ||
+      typeof context.cycle_id !== "string" ||
+      !context.cycle_id.trim() ||
+      typeof context.state_version !== "string" ||
+      !context.state_version.trim()
+    ) {
+      return resultOf([
+        {path: "context", code: "invalid_context"}
+      ]);
+    }
+
+    const stateCheck = validateState(context.state);
+
+    if (!stateCheck.ok) {
+      return resultOf([
+        ...prefixedErrors(
+          stateCheck.structure.errors,
+          "context.state"
+        ),
+        ...prefixedErrors(
+          stateCheck.relations?.errors ?? [],
+          "context.state"
+        )
+      ]);
+    }
+
+    if (value.cycle_id !== context.cycle_id) {
+      errors.push({
+        path: "cycle_id",
+        code: "cycle_mismatch"
+      });
+    }
+
+    if (value.state_version !== context.state_version) {
+      errors.push({
+        path: "state_version",
+        code: "version_mismatch"
+      });
+    }
+
+    for (const [field, target] of
+      Object.entries(taskReferenceTargets)) {
+
+      const ids = new Set(
+        context.state[target].map(item => item.id)
+      );
+
+      value[field].forEach((id, i) => {
+        if (!ids.has(id)) {
+          errors.push({
+            path: `${field}[${i}]`,
+            code: "missing_reference"
+          });
+        }
+      });
+    }
+
+    return resultOf(errors);
+  }
+
+  function validateStrategicTask(value, taskContext) {
+    const structure = validateTaskStructure(value);
+
+    if (!structure.ok) {
+      return {
+        ok: false,
+        structure,
+        requirements: null,
+        context: null
+      };
+    }
+
+    const requirements = validateTaskRequirements(value);
+
+    if (!requirements.ok) {
+      return {
+        ok: false,
+        structure,
+        requirements,
+        context: null
+      };
+    }
+
+    const context = validateTaskContext(value, taskContext);
+
+    return {
+      ok: context.ok,
+      structure,
+      requirements,
+      context
+    };
+  }
+
   return {
     state,
     emptyState,
@@ -5717,6 +5916,11 @@ const STRATEGIC_ANALYSIS_V02 = (() => {
     validateOperationResult,
     validatePackageStructure,
     validatePackageRelations,
-    validateOperationPackage
+    validateOperationPackage,
+    strategic_task,
+    validateTaskStructure,
+    validateTaskRequirements,
+    validateTaskContext,
+    validateStrategicTask
   };
 })();
