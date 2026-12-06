@@ -5085,5 +5085,19 @@ const STRATEGIC_ANALYSIS_V02 = (() => {
     revision_reason: string
   });
 
+  const causal_link = object({
+    id: string,
+    cause: string,
+    effect: string,
+    conditions: array(string),
+    basis: string,
+    source: string,
+    related_links: array(string),
+    status: string,
+    revision_reason: string
+  });
+
+  const causal_links = array(causal_link);
+
   return {};
 })();
