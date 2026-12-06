@@ -6261,7 +6261,12 @@ const STRATEGIC_ANALYSIS_V02 = (() => {
     const collection = collectionFields.includes(field);
     const index = collection ? working[field].findIndex(x => x.id === (type === "add" ? p.item.id : op.target_id)) : -1;
     const target = collection ? working[field][index] : working[field];
-    if (type !== "add" && collection && index < 0) return {status:"rejected", code:"missing_target"};
+    if (type !== "add" && collection && index < 0) {
+      if (type === "archive" && archives.some(a => a.field === field && a.item.id === op.target_id)) {
+        return {status:"redundant",code:"already_archived"};
+      }
+      return {status:"rejected", code:"missing_target"};
+    }
     if (type === "add") {
       if (collection) {
         if (index >= 0) return sameRecord(target,p.item)
@@ -6304,10 +6309,40 @@ const STRATEGIC_ANALYSIS_V02 = (() => {
     return {status:"applied",code:""};
   }
 
+  // The input validator remains strict. A completed record may contain
+  // invalid proposed payloads, but only with an explicit rejection outcome.
+  function validateExecutedPackage(value) {
+    const structure = validatePackageStructure(value);
+    if (!structure.ok) return {ok:false, structure, requirements:null};
+    const errors = [...validatePackageRelations(value).errors];
+    if (value.status === null) errors.push({path:"status",code:"package_not_executed"});
+    const results = new Map(value.operation_results.map(item => [item.operation_id,item]));
+    value.operations.forEach((op,i) => {
+      const checked = validateOperationPayload(op);
+      const result = results.get(op.operation_id);
+      if (!checked.ok && !(result?.status === "rejected" &&
+          result.diagnostics.some(d => d.code === "invalid_payload"))) {
+        errors.push({path:"operations[" + i + "].payload",code:"unaccounted_invalid_payload"});
+      }
+    });
+    const changed = value.result_state_version !== null &&
+      value.result_state_version !== value.base_state_version;
+    const applied = value.operation_results.some(r => r.status === "applied");
+    const failed = value.operation_results.some(r => ["rejected","deferred"].includes(r.status));
+    const expected = changed ? (failed ? "partially_applied" : "applied") :
+      (failed ? "rejected" : "unchanged");
+    if (value.status !== null && value.status !== expected) {
+      errors.push({path:"status",code:"inconsistent_package_status"});
+    }
+    if (changed && !applied) errors.push({path:"operation_results",code:"missing_applied_operation"});
+    const requirements = resultOf(errors);
+    return {ok:requirements.ok,structure,requirements};
+  }
+
   // No storage writes: caller supplies a checked base snapshot and receives a candidate.
   function executeOperationPackage(baseState, packet, context, previousArchives = []) {
     const failure = (code, diagnostics = []) => ({
-      ok:false, state:cloneRecord(baseState), archives:cloneRecord(previousArchives),
+      ok:false, state:baseState === undefined ? null : cloneRecord(baseState), archives:cloneRecord(previousArchives),
       package:null, diagnostics:[executionDiagnostic(code), ...diagnostics]
     });
     const baseCheck = validateState(baseState);
@@ -6437,6 +6472,9 @@ const STRATEGIC_ANALYSIS_V02 = (() => {
     const completed={...cloneRecord(packet),status:changed?(failed?"partially_applied":"applied"):(failed?"rejected":"unchanged"),
       operation_results,result_state_version:changed?context.next_version:context.state_version,
       diagnostics:operation_results.flatMap(x=>x.diagnostics)};
+    const completedCheck = validateExecutedPackage(completed);
+    if (!completedCheck.ok) return failure("invalid_execution_record",
+      (completedCheck.requirements?.errors ?? completedCheck.structure.errors).map(e => executionDiagnostic(e.code,"","",e.path)));
     return {ok:true,state:working,archives,package:completed,diagnostics:completed.diagnostics};
   }
 
@@ -6518,6 +6556,7 @@ const STRATEGIC_ANALYSIS_V02 = (() => {
     validateNavigationStructure,
     validateNavigation,
     executeOperationPackage,
+    validateExecutedPackage,
     createStateHistory,
     commitStatePackage,
     restoreStateVersion
