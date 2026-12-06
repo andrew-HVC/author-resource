@@ -5332,5 +5332,96 @@ const STRATEGIC_ANALYSIS_V02 = (() => {
     };
   }
 
-  return {state, emptyState, validateStructure};
+  function validateRelations(state) {
+    const errors = [];
+
+    const collections = [
+      "causal_links",
+      "conclusions",
+      "open_issues",
+      "system_conditions",
+      "influence_options",
+      "perspectives"
+    ];
+
+    const referenceTargets = {
+      related_links: "causal_links",
+      related_conclusions: "conclusions",
+      related_issues: "open_issues",
+      related_conditions: "system_conditions",
+      dependencies: "system_conditions",
+      target_conditions: "system_conditions",
+      related_influences: "influence_options"
+    };
+
+    const indexes = new Map();
+
+    // Перший прохід: перевірка ідентифікаторів.
+
+    for (const field of collections) {
+      const ids = new Set();
+
+      state[field].forEach((item, i) => {
+        const path = `${field}[${i}].id`;
+
+        if (!item.id.trim()) {
+          errors.push({path, code: "empty_id"});
+        } else if (ids.has(item.id)) {
+          errors.push({path, code: "duplicate_id"});
+        } else {
+          ids.add(item.id);
+        }
+      });
+
+      indexes.set(field, ids);
+    }
+
+    // Другий прохід: перевірка посилань.
+
+    for (const field of collections) {
+      state[field].forEach((item, i) => {
+        for (const [key, target] of
+          Object.entries(referenceTargets)) {
+
+          if (!Object.prototype.hasOwnProperty.call(item, key)) {
+            continue;
+          }
+
+          const seen = new Set();
+
+          item[key].forEach((id, j) => {
+            const path = `${field}[${i}].${key}[${j}]`;
+
+            if (!indexes.get(target).has(id)) {
+              errors.push({
+                path,
+                code: "missing_reference"
+              });
+            }
+
+            if (seen.has(id)) {
+              errors.push({
+                path,
+                code: "duplicate_reference"
+              });
+            }
+
+            seen.add(id);
+          });
+        }
+      });
+    }
+
+    return {
+      ok: errors.length === 0,
+      errors
+    };
+  }
+
+  return {
+    state,
+    emptyState,
+    validateStructure,
+    validateRelations
+  };
 })();
