@@ -5181,5 +5181,39 @@ const STRATEGIC_ANALYSIS_V02 = (() => {
 
   const influence_options = array(influence_option);
 
+  const perspective = object({
+    id: string,
+    subject: string,
+    objective: string,
+    type: choice([
+      "theoretical",
+      "methodological",
+      "causal",
+      "critical",
+      "comparative",
+      "verification",
+      "practical",
+      "interaction"
+    ]),
+    basis: string,
+    related_links: array(string),
+    related_issues: array(string),
+    related_conditions: array(string),
+    related_influences: array(string),
+    prerequisites: array(string),
+    significance: string,
+    status: choice([
+      "available",
+      "conditional",
+      "in_progress",
+      "completed",
+      "deferred",
+      "irrelevant"
+    ]),
+    revision_reason: string
+  });
+
+  const perspectives = array(perspective);
+
   return {};
 })();
