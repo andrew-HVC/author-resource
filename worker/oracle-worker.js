@@ -6262,6 +6262,12 @@ const STRATEGIC_ANALYSIS_V02 = (() => {
       }
     }
     if (type === "change_status" && field === "conclusions" && !nonblank(p.status_evidence)) return "missing_status_evidence";
+    if (type === "change_status" && !nonblank(p.status)) return "empty_status";
+    if (type === "add" && field === "conclusions" &&
+        ["accepted", "rejected"].includes(p.item.status) && !nonblank(p.item.status_evidence)) return "missing_status_evidence";
+    if (type === "add" && field === "causal_links" && !nonblank(p.item.status)) return "empty_status";
+    if (stage === "B" && type === "add" && field === "influence_options" &&
+        nonblank(p.item.user_position)) return "stage_B_user_position_change";
     return null;
   }
   function applySingleOperation(working, archives, op) {
@@ -6400,10 +6406,36 @@ const STRATEGIC_ANALYSIS_V02 = (() => {
       }
       if (op.operation_type === "revise" && op.target_field === "conclusions") {
         const old=baseState.conclusions.find(x=>x.id===op.target_id);
-        if (old?.status === "accepted" && ownField(op.payload.changes,"statement") && old.statement!==op.payload.changes.statement) {
-          const resets=valid.filter(x=>x.operation_type==="change_status" && operationKey(x)===own && x.payload.status!=="accepted");
-          if (!resets.length) outcomes.set(id,opResult(op,"deferred","accepted_conclusion_requires_status_review"));
+        if (old && ["accepted","rejected"].includes(old.status) && ownField(op.payload.changes,"statement") && old.statement!==op.payload.changes.statement) {
+          const resets=valid.filter(x=>x.operation_type==="change_status" && operationKey(x)===own && x.payload.status!==old.status);
+          if (!resets.length) outcomes.set(id,opResult(op,"deferred","conclusion_requires_status_review"));
           for(const reset of resets) union(id,reset.operation_id);
+        }
+      }
+    }
+    // User acceptance and user position are not inferred from Oracle's response.
+    // A substantive revision may explicitly reset acceptance to open/proposed;
+    // no separate operation on an unchanged accepted/rejected conclusion may do so.
+    if (packet.stage === "B") {
+      for (const op of valid) {
+        const id = op.operation_id, field = op.target_field, type = op.operation_type;
+        if (field === "influence_options" && ["refine", "revise"].includes(type) &&
+            ownField(op.payload.changes, "user_position")) {
+          const previous = baseState.influence_options.find(x => x.id === op.target_id);
+          const proposed = op.payload.changes.user_position;
+          if (!previous || proposed !== previous.user_position) {
+            outcomes.set(id,opResult(op,"rejected","stage_B_user_position_change"));
+          }
+        }
+        if (field === "conclusions" && type === "change_status") {
+          const previous = baseState.conclusions.find(x => x.id === op.target_id);
+          if (previous && ["accepted", "rejected"].includes(previous.status)) {
+            const revisions = valid.filter(x => x.operation_type === "revise" &&
+              operationKey(x) === operationKey(op) && ownField(x.payload.changes,"statement") &&
+              x.payload.changes.statement !== previous.statement);
+            if (!revisions.length) outcomes.set(id,opResult(op,"rejected","stage_B_user_status_change"));
+            else for (const revision of revisions) union(id,revision.operation_id);
+          }
         }
       }
     }
