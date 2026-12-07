@@ -6735,8 +6735,7 @@ const STRATEGIC_ANALYSIS_V02 = (() => {
     const started=Date.now();
     const taskMode=kind==="task";
     const done=(ok,value,status)=>({
-      ok,status,[taskMode?"task":"result"]:value,
-      ...(taskMode?{use_strategic_task:ok}:{can_form_package_B:ok}),
+      ok,status,value,
       diagnostic:{revision:"0.2",component:taskMode?"strategic_task":"strategic_result",
         dialogue_id:typeof context?.dialogue_id==="string"?context.dialogue_id:null,
         cycle_id:typeof context?.cycle_id==="string"?context.cycle_id:null,
@@ -6782,8 +6781,15 @@ const STRATEGIC_ANALYSIS_V02 = (() => {
     }
     return failure();
   }
-  const formStrategicTask = (context,generate,options) => executeStage4("task",context,generate,options);
-  const assessStrategicResult = (context,generate,options) => executeStage4("result",context,generate,options);
+  // Explicit public return shapes for JavaScript/TypeScript inference.
+  async function formStrategicTask(context,generate,options) {
+    const {ok,status,value,diagnostic}=await executeStage4("task",context,generate,options);
+    return {ok,status,task:value,use_strategic_task:ok,diagnostic};
+  }
+  async function assessStrategicResult(context,generate,options) {
+    const {ok,status,value,diagnostic}=await executeStage4("result",context,generate,options);
+    return {ok,status,result:value,can_form_package_B:ok,diagnostic};
+  }
 
   return {
     formStrategicTask,
