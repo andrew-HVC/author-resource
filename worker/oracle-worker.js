@@ -7602,7 +7602,8 @@ async function runStrategicV02Cycle(db,input,services) {
     snapshot=strategicV02Snapshot(result.history);
     if(!snapshot){note(key,"snapshot_missing");return false;}
     note(key,result.package.status);
-    return await save();
+    const saved=await save();
+    return saved&&result.package.status!=="rejected";
   }
   try{
     if(!db||typeof db.prepare!=="function")return {http_status:503,body:{error:"STRATEGIC_DB binding missing"},diagnostic:null};
@@ -7630,7 +7631,7 @@ async function runStrategicV02Cycle(db,input,services) {
     if(loaded.ok&&loaded.history)snapshot=strategicV02Snapshot(loaded.history);
     if(!snapshot)note("state","initial_state_unavailable");
     record.versions.before=snapshot?.state_version||null;
-    if(snapshot)await applyPackage("A",currentContext());
+    const aCompleted=snapshot?await applyPackage("A",currentContext()):false;
     record.versions.after_A=snapshot?.state_version||null;
     preAnswer=snapshot?strategicV02Copy(snapshot):null;
     const aContext=currentContext();
@@ -7649,7 +7650,7 @@ async function runStrategicV02Cycle(db,input,services) {
       if(result.ok&&control("strategic_task",aContext,result.task,taskAssessment))task=result.task;
       else note("strategic_task","ordinary_answer_fallback");
       record.strategic_task=task;
-      if(!await save())task=null;
+      if(!await save()){task=null;record.strategic_task=null;}
     }
     record.phase="response";
     const generatedAnswer=await services.answer({state:preAnswer?.state||null,task,history:strategicV02Copy(history)});
@@ -7720,7 +7721,7 @@ async function runStrategicV02Cycle(db,input,services) {
         record.versions.after_B=snapshot?.state_version||null;
         record.answer=responseText;
         delete record.answer_candidate;
-        finalStatus=task&&strategicResult&&bCompleted&&navCompleted&&journalHealthy?"completed":"fallback";
+        finalStatus=aCompleted&&task&&strategicResult&&bCompleted&&navCompleted&&journalHealthy?"completed":"fallback";
         httpStatus=200;
         released={...answerBody,suggestions:record.presented.map(x=>({kind:"question",route:null,label:x.presentation,query:x.presentation})),
           strategic_revision:"0.2",strategic_status:finalStatus};
@@ -7836,10 +7837,10 @@ async function runStrategicV02CycleSmoke(db,prefix) {
   await test("next_cycle_uses_server_history_and_protects_original",async()=>{
     const f=fixture("normal",{aOps:[op("overwrite","interest",{field:"original",item:"Replacement"})],navEmpty:true});
     const r=await f.run();return r.http_status===200&&f.seen.package_A.history.some(x=>x.role==="assistant"&&x.content===answer)&&
-      f.seen.strategic_task.state.interest.original==="Hierarchical influence"&&r.diagnostic.cycle.packages.A.output.status==="rejected"&&
+      f.seen.strategic_task.state.interest.original==="Hierarchical influence"&&r.diagnostic.cycle.packages.A.output.status==="rejected"&&r.body.strategic_status==="fallback"&&
       f.seen.navigation.previous_presented.some(x=>x.presentation===nav.presentation)&&r.body.suggestions.length===0;});
   await test("A_failure_retains_prior_state",async()=>{const f=fixture("a-fail",{aThrow:true});const r=await f.run();
-    return r.http_status===200&&f.seen.strategic_task.state.interest.original===""&&r.diagnostic.cycle.versions.before===r.diagnostic.cycle.versions.after_A;});
+    return r.http_status===200&&f.seen.strategic_task.state.interest.original===""&&r.diagnostic.cycle.versions.before===r.diagnostic.cycle.versions.after_A&&r.body.strategic_status==="fallback";});
   await test("A_continuity_blocks_commit",async()=>{const f=fixture("a-block",{aBlock:true});const r=await f.run();
     return r.http_status===200&&r.diagnostic.cycle.packages.A.output===null&&f.seen.strategic_task.state.interest.original==="";});
   await test("invalid_task_ordinary_response",async()=>{const f=fixture("task",{taskBad:true});const r=await f.run();
@@ -7849,7 +7850,7 @@ async function runStrategicV02CycleSmoke(db,prefix) {
   await test("result_call_failure_does_not_block_answer",async()=>{const f=fixture("result-throw",{resultThrow:true});const r=await f.run();
     return r.http_status===200&&r.body.answer===answer&&r.body.suggestions.length===0&&!f.stages.includes("package_B");});
   await test("B_policy_blocks_user_state_change",async()=>{const f=fixture("b-policy",{bBad:true});const r=await f.run();
-    return r.http_status===200&&r.diagnostic.cycle.packages.B.output===null&&r.diagnostic.saved_state.interest.evidence.length===0&&
+    return r.http_status===200&&r.diagnostic.cycle.packages.B.output===null&&r.body.strategic_status==="fallback"&&r.diagnostic.saved_state.interest.evidence.length===0&&
       f.seen.navigation.state_version===r.diagnostic.cycle.versions.after_A;});
   await test("response_violation_not_published",async()=>{const f=fixture("response-block",{responseBlock:true});const r=await f.run();
     return r.http_status===502&&!r.body.answer&&!f.stages.includes("package_B")&&r.diagnostic.saved_state.interest.original==="Hierarchical influence";});
