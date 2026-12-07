@@ -7324,6 +7324,8 @@ async function runStrategicContinuitySmoke(){
   const pass={status:"passed",findings:[]}, unsure={status:"undetermined",findings:[]};
   const finding=(type="strategic_substitution",action="block")=>({status:"unresolved",findings:[{type,action,description:"Synthetic violation",basis:"Synthetic grounds",reason:"Localized response"}]});
   const copy=x=>JSON.parse(JSON.stringify(x));
+  // Fixtures intentionally include different checkpoint shapes and invalid inputs.
+  /** @param {any} ctx @param {any} target @param {any} proposal @param {any} remedy */
   const control=(ctx=r,target=response,proposal=pass,remedy=null)=>m.checkContinuity(ctx,target,proposal,remedy);
   for(const [name,ctx,target] of [["package_A",a,packet("A")],["strategic_task",t,task],["response",r,response],["strategic_result",e,result],["package_B",b,packet("B")]])
     await test("checkpoint_"+name,()=>{const x=control(ctx,target);return x.ok&&x.check?.checkpoint===name&&x.disposition==="allow";});
@@ -7374,6 +7376,8 @@ async function runStrategicNavigationSmoke(){
   const c={dialogue_id:"d6",cycle_id:"c6",state_version:"vB",query:rc.query,state,strategic_result:result,result_context:rc,previous_presented:[]};
   const candidate={subject:"Verification",objective:"Examine verification",basis:"Open question after explanation",related_perspectives:[],related_issues:[],
     prerequisites:[],presentation:"How can the principle be verified?",assessment:{relevance:"met",continuity:"met",novelty:"met",accessibility:"met",significance:"met",timeliness:"met",basis:"Synthetic academic direction",repeat_reason:""}};
+  // Exercise the untrusted proposal boundary, including malformed candidates.
+  /** @param {unknown[]} options @param {any} context */
   const nav=(options=[candidate],context=c)=>m.formStrategicNavigation(context,()=>copy({options}));
   const codes=x=>x.diagnostic.records.map(y=>y.code);
   await test("program_identity_post_B",async()=>{const x=await nav();return x.ok&&x.navigation.id==="c6:navigation"&&x.navigation.state_version==="vB"&&x.navigation.options[0].id==="c6:navigation:option:1";});
