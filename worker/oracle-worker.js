@@ -7624,7 +7624,7 @@ async function runStrategicV02Cycle(db,input,services) {
     if(!await save())return false;
     const result=await m.commitStrategicD1Package(db,packet,{dialogue_id:record.dialogue_id,
       cycle_id:record.cycle_id,stage,next_version:record.cycle_id+":state:"+stage});
-    if(!result.ok){
+    if(!result.ok||!("package" in result)||!("history" in result)){
       record.packages[stage].errors=errors(result);note(key,"commit_not_confirmed");
       // In particular, do not use a guessed state after a lost write acknowledgement.
       await refresh();return false;
@@ -7916,9 +7916,12 @@ async function runStrategicV02CycleSmoke(db,prefix) {
     let requestPayload=null;
     const responseData=status===200?{status:"completed",usage:{input_tokens:100,output_tokens:20,input_tokens_details:{cached_tokens:0}},
       output:[{type:"message",role:"assistant",content:[{type:"output_text",text:JSON.stringify(value)}]}]}:value;
-    const response={status,ok:status===200,clone:()=>({json:async()=>cp(responseData)}),json:async()=>cp(responseData)};
     const calls=[],generate=strategicV02Generator({OPENAI_API_KEY:"synthetic-secret",STRATEGIC_ANALYSIS_MODEL:"mock-model"},calls,
-      async(url,init)=>{requestPayload=JSON.parse(init.body);return response;});
+      async(url,init)=>{
+        if(typeof init?.body!=="string")throw Error("mock_requires_string_body");
+        requestPayload=JSON.parse(init.body);
+        return new Response(JSON.stringify(responseData),{status,headers:{"Content-Type":"application/json"}});
+      });
     return {generate,calls,request:()=>requestPayload};
   }
   function strictShape(schema){
