@@ -6516,6 +6516,127 @@ const STRATEGIC_ANALYSIS_V02 = (() => {
     return {ok:true,history:next,diagnostics:[]};
   }
 
+  // Stage 3: append-only D1 adapter. Never uses the existing Oracle database.
+  const strategicD1Read = "SELECT revision, event_json FROM strategic_v02_events WHERE dialogue_id = ? ORDER BY revision";
+  const strategicD1Append = "INSERT INTO strategic_v02_events (dialogue_id, revision, event_json) SELECT ?, ?, ? WHERE COALESCE((SELECT MAX(revision) FROM strategic_v02_events WHERE dialogue_id = ?), -1) = ?";
+  const storageFailure = code => ({ok:false,diagnostics:[executionDiagnostic(code)]});
+  const validDialogueId = id => nonblank(id) && id.length <= 256;
+  const validD1 = db => db && typeof db.prepare === "function";
+  function utf8Size(text) {
+    let size=0;
+    for(const char of text) {
+      const code=char.codePointAt(0);
+      size+=code<128?1:code<2048?2:code<65536?3:4;
+    }
+    return size;
+  }
+  function decodeStateHistory(dialogueId, rows) {
+    if (!validDialogueId(dialogueId) || !Array.isArray(rows)) return storageFailure("invalid_storage_records");
+    if (!rows.length) return {ok:true,history:null,revision:-1,diagnostics:[]};
+    let history=null;
+    const versions=new Map(), packages=new Set();
+    function validVersion(v) {
+      return v && nonblank(v.version_id) && validateState(v.state).ok && Array.isArray(v.archives) &&
+        v.archives.every(a => a && collectionFields.includes(a.field) &&
+          validateStructure(a.item,state.properties[a.field].items).ok &&
+          nonblank(a.item.id) && nonblank(a.operation_id) && nonblank(a.reason) &&
+          Array.isArray(a.evidence) && a.evidence.every(nonblank) && nonblank(a.source));
+    }
+    try {
+      for(let i=0;i<rows.length;i++) {
+        const row=rows[i];
+        if(row.revision!==i || typeof row.event_json!=="string") return storageFailure("invalid_storage_sequence");
+        const event=JSON.parse(row.event_json);
+        if(!event || event.dialogue_id!==dialogueId || event.revision!==i) return storageFailure("storage_identity_mismatch");
+        const v=event.version, pair=event.package;
+        if(i===0) {
+          if(event.kind!=="initial" || pair!==null || !validVersion(v) ||
+             v.parent_version!==null || v.restored_from!==null || v.archives.length) return storageFailure("invalid_initial_record");
+          history={dialogue_id:dialogueId,current_version:v.version_id,versions:[v],packages:[]};
+          versions.set(v.version_id,v);
+          continue;
+        }
+        const current=history.current_version;
+        if(event.kind==="package") {
+          if(!pair || !validatePackageStructure(pair.input).ok || !validatePackageRelations(pair.input).ok ||
+             pair.input.status!==null || pair.input.diagnostics.length || pair.input.base_state_version!==current ||
+             !validateExecutedPackage(pair.output).ok || packages.has(pair.input.package_id)) return storageFailure("invalid_stored_package");
+          const expectedInput={...pair.output,status:null,operation_results:[],result_state_version:null,diagnostics:[]};
+          if(!sameRecord(pair.input,expectedInput)) return storageFailure("stored_package_mismatch");
+          const resultVersion=pair.output.result_state_version;
+          if(resultVersion===current ? v!==null : (!validVersion(v) || v.version_id!==resultVersion ||
+             v.parent_version!==current || v.restored_from!==null || versions.has(v.version_id))) return storageFailure("stored_version_mismatch");
+          history.packages.push(pair); packages.add(pair.input.package_id);
+        } else if(event.kind==="restore") {
+          if(pair!==null || !validVersion(v) || v.parent_version!==current ||
+             versions.has(v.version_id) || !versions.has(v.restored_from)) return storageFailure("invalid_restore_record");
+          const source=versions.get(v.restored_from);
+          if(!sameRecord(v.state,source.state) || !sameRecord(v.archives,source.archives)) return storageFailure("restore_content_mismatch");
+        } else return storageFailure("unknown_storage_event");
+        if(v!==null) { versions.set(v.version_id,v); history.versions.push(v); history.current_version=v.version_id; }
+      }
+      return {ok:true,history,revision:rows.length-1,diagnostics:[]};
+    } catch (_) { return storageFailure("invalid_storage_records"); }
+  }
+  async function loadStrategicD1History(db, dialogueId) {
+    if(!validD1(db)) return storageFailure("strategic_db_unavailable");
+    if(!validDialogueId(dialogueId)) return storageFailure("invalid_dialogue_id");
+    try {
+      const result=await db.prepare(strategicD1Read).bind(dialogueId).all();
+      if(!result?.success || !Array.isArray(result.results)) return storageFailure("storage_read_failed");
+      return decodeStateHistory(dialogueId,result.results);
+    } catch (_) { return storageFailure("storage_read_failed"); }
+  }
+  async function appendStrategicD1Event(db, dialogueId, expectedRevision, kind, version, pair) {
+    const event={dialogue_id:dialogueId,revision:expectedRevision+1,kind,version,package:pair};
+    try {
+      const data=JSON.stringify(event);
+      if(utf8Size(data)>1000000) return storageFailure("storage_record_limit");
+      const result=await db.prepare(strategicD1Append).bind(dialogueId,event.revision,data,dialogueId,expectedRevision).run();
+      if(!result?.success) return storageFailure("storage_write_failed");
+      if(result.meta?.changes!==1) return storageFailure("storage_revision_conflict");
+      return {ok:true,revision:event.revision,diagnostics:[]};
+    } catch (_) { return storageFailure("storage_write_unconfirmed"); }
+  }
+  async function initializeStrategicD1History(db, dialogueId, versionId, initial=emptyState()) {
+    if(!validDialogueId(dialogueId)) return storageFailure("invalid_dialogue_id");
+    const history=createStateHistory(dialogueId,versionId,initial);
+    if(!history) return storageFailure("invalid_initial_state");
+    const loaded=await loadStrategicD1History(db,dialogueId);
+    if(!loaded.ok) return loaded;
+    if(loaded.history) return storageFailure("history_already_exists");
+    const saved=await appendStrategicD1Event(db,dialogueId,-1,"initial",history.versions[0],null);
+    if(!saved.ok) return saved;
+    return {...saved,history};
+  }
+  async function commitStrategicD1Package(db, packet, context) {
+    if(!context || !validDialogueId(context.dialogue_id)) return storageFailure("invalid_dialogue_id");
+    const loaded=await loadStrategicD1History(db,context.dialogue_id);
+    if(!loaded.ok) return loaded;
+    if(!loaded.history) return storageFailure("history_not_found");
+    let result;
+    try { result=commitStatePackage(loaded.history,packet,context); }
+    catch (_) { return storageFailure("package_execution_failed"); }
+    if(!result.ok) return {ok:false,diagnostics:result.diagnostics};
+    if(result.replayed) return {ok:true,replayed:true,history:loaded.history,package:result.package,revision:loaded.revision,diagnostics:[]};
+    const version=result.history.current_version===loaded.history.current_version ? null : result.history.versions[result.history.versions.length-1];
+    const pair=result.history.packages[result.history.packages.length-1];
+    const saved=await appendStrategicD1Event(db,context.dialogue_id,loaded.revision,"package",version,pair);
+    if(!saved.ok) return saved;
+    return {...result,revision:saved.revision};
+  }
+  async function restoreStrategicD1Version(db, dialogueId, targetVersion, newVersion, expectedCurrentVersion) {
+    const loaded=await loadStrategicD1History(db,dialogueId);
+    if(!loaded.ok) return loaded;
+    if(!loaded.history) return storageFailure("history_not_found");
+    if(!nonblank(expectedCurrentVersion) || loaded.history.current_version!==expectedCurrentVersion) return storageFailure("restore_base_mismatch");
+    const result=restoreStateVersion(loaded.history,dialogueId,targetVersion,newVersion);
+    if(!result.ok) return {ok:false,diagnostics:result.diagnostics};
+    const saved=await appendStrategicD1Event(db,dialogueId,loaded.revision,"restore",result.history.versions[result.history.versions.length-1],null);
+    if(!saved.ok) return saved;
+    return {...result,revision:saved.revision};
+  }
+
   return {
     state,
     emptyState,
@@ -6559,6 +6680,11 @@ const STRATEGIC_ANALYSIS_V02 = (() => {
     validateExecutedPackage,
     createStateHistory,
     commitStatePackage,
-    restoreStateVersion
+    restoreStateVersion,
+    decodeStateHistory,
+    loadStrategicD1History,
+    initializeStrategicD1History,
+    commitStrategicD1Package,
+    restoreStrategicD1Version
   };
 })();
