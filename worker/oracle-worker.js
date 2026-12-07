@@ -6626,7 +6626,7 @@ const STRATEGIC_ANALYSIS_V02 = (() => {
     try { result=commitStatePackage(loaded.history,packet,context); }
     catch (_) { return storageFailure("package_execution_failed"); }
     if(!result.ok) return {ok:false,diagnostics:result.diagnostics};
-    if(result.replayed) return {ok:true,replayed:true,history:loaded.history,package:result.package,revision:loaded.revision,diagnostics:[]};
+    if("replayed" in result && result.replayed && "package" in result) return {ok:true,replayed:true,history:loaded.history,package:result.package,revision:loaded.revision,diagnostics:[]};
     const version=result.history.current_version===loaded.history.current_version ? null : result.history.versions[result.history.versions.length-1];
     const pair=result.history.packages[result.history.packages.length-1];
     const saved=await appendStrategicD1Event(db,context.dialogue_id,loaded.revision,"package",version,pair);
@@ -6742,11 +6742,11 @@ async function runStrategicD1Smoke(db, dialogueId) {
   if(!check("initialize",init.ok&&init.history?.current_version==="v1",init.diagnostics))return report();
   const first=packet("p1","v1","synthetic fact");
   const applied=await m.commitStrategicD1Package(db,first,context("v2"));
-  if(!check("commit",applied.ok&&applied.package?.status==="applied"&&applied.history?.current_version==="v2",applied.diagnostics))return report();
+  if(!check("commit",applied.ok&&"package" in applied&&applied.package?.status==="applied"&&"history" in applied&&applied.history?.current_version==="v2",applied.diagnostics))return report();
   const loaded=await m.loadStrategicD1History(db,dialogueId);
   if(!check("read_back",loaded.ok&&loaded.revision===1&&loaded.history?.versions[1]?.state.interest.evidence.includes("synthetic fact"),loaded.diagnostics))return report();
   const replay=await m.commitStrategicD1Package(db,first,context("v2"));
-  if(!check("idempotent_replay",replay.ok&&replay.replayed===true&&replay.revision===1,replay.diagnostics))return report();
+  if(!check("idempotent_replay",replay.ok&&"replayed" in replay&&replay.replayed===true&&"revision" in replay&&replay.revision===1,replay.diagnostics))return report();
   const stale=await m.commitStrategicD1Package(db,packet("stale","v1","stale fact"),context("unused"));
   if(!check("stale_version_rejected",!stale.ok,stale.diagnostics))return report();
   const concurrent=await Promise.all([
