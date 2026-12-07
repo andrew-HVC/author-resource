@@ -7503,20 +7503,41 @@ async function strategicV02TrackedFetch(calls,component,fetcher,url,init) {
       entry.usage=strategicV02Usage(data.usage);
       entry.status=data.status||"received";
     }catch(_){entry.status="usage_unavailable";}
+    else {
+      // Record bounded provider diagnostics, never headers, request input or credentials.
+      try{
+        const data=await response.clone().json(), error=data?.error;
+        const credential=typeof init?.headers?.Authorization==="string"?init.headers.Authorization.replace(/^Bearer\s+/i,""):"";
+        const clean=value=>{
+          if(typeof value!=="string")return null;
+          let out=value;
+          if(credential)out=out.split(credential).join("[redacted]");
+          return out.replace(/sk-[A-Za-z0-9_-]{8,}/g,"[redacted]").replace(/[\r\n\t]+/g," ").slice(0,500);
+        };
+        entry.api_error={type:clean(error?.type),code:clean(error?.code),param:clean(error?.param),message:clean(error?.message)};
+      }catch(_){entry.api_error={type:null,code:null,param:null,message:"Provider error body unavailable"};}
+    }
     return response;
   }catch(error){entry.status="connection_failed";throw error;}
   finally{entry.duration_ms=Math.max(0,Date.now()-started);}
 }
 function strategicV02Generator(env,calls,fetcher=fetch) {
   return async(component,spec)=>{
-    // JSON object mode is intentional: operation.payload has a type-dependent
-    // shape. The deterministic validators, not the model, enforce the schema.
+    // Match the already working Oracle structured-output transport.
+    // A type-dependent operation payload is encoded as a JSON string ONLY on
+    // the wire, then decoded before the original deterministic validation.
+    const packetMode=component==="package_A"||component==="package_B";
+    const wireSchema=strategicV02Copy(spec.schema);
+    if(packetMode)wireSchema.properties.operations.items.properties.payload={type:"string"};
+    const transportInstruction=packetMode
+      ? " TRANSPORT RULE: every operation.payload must be a STRING containing one serialized JSON object matching the described payload for that operation. The program decodes it before validation. Do not put a nested object directly in the payload field."
+      : "";
     const response=await strategicV02TrackedFetch(calls,component,fetcher,"https://api.openai.com/v1/responses",{
       method:"POST",headers:{"Authorization":"Bearer "+env.OPENAI_API_KEY,"Content-Type":"application/json"},
       body:JSON.stringify({model:env.STRATEGIC_ANALYSIS_MODEL||"gpt-6-luna",
-        instructions:"You are the Oracle's internal strategic analysis procedure. Return only a JSON object. "+spec.instruction,
+        instructions:"You are the Oracle's internal strategic analysis procedure. Return only the requested structured result. "+spec.instruction+transportInstruction,
         input:JSON.stringify({schema:spec.schema,context:spec.context,criteria:spec.criteria||[],state_schema:spec.state_schema||null}),
-        text:{format:{type:"json_object"}},reasoning:{effort:"medium"},max_output_tokens:8000,store:false})
+        text:{format:{type:"json_schema",name:"oracle_v02_"+component,strict:true,schema:wireSchema}},reasoning:{effort:"medium"},max_output_tokens:8000,store:false})
     });
     if(!response.ok)throw Error("strategic_api_error");
     const data=await response.json();
@@ -7524,7 +7545,17 @@ function strategicV02Generator(env,calls,fetcher=fetch) {
     const parts=(data.output||[]).filter(x=>x.type==="message"&&x.role==="assistant").flatMap(x=>x.content||[]);
     if(parts.some(x=>x.type==="refusal"))throw Error("strategic_api_refused");
     const output=parts.filter(x=>x.type==="output_text"&&typeof x.text==="string").map(x=>x.text).join("");
-    return JSON.parse(output);
+    const parsed=JSON.parse(output);
+    if(packetMode){
+      if(!Array.isArray(parsed?.operations))throw Error("strategic_operations_missing");
+      for(const op of parsed.operations){
+        if(typeof op?.payload!=="string"||op.payload.length>65536)throw Error("strategic_payload_transport");
+        const payload=JSON.parse(op.payload);
+        if(!payload||typeof payload!=="object"||Array.isArray(payload))throw Error("strategic_payload_not_object");
+        op.payload=payload;
+      }
+    }
+    return parsed;
   };
 }
 function strategicV02Object(properties) {
@@ -7871,5 +7902,74 @@ async function runStrategicV02CycleSmoke(db,prefix) {
   await test("resource_metrics_unknown_not_zero",()=>{
     const calls=[{model:"m",usage:null}];const x=strategicV02Metrics(calls,Date.now(),null);
     return x.api_requests===1&&x.total_usage===null&&x.estimated_cost_usd===null;});
+  // Stage 7 transport regression: exercise the real request adapter with mocked HTTP.
+  const envelope=(proposal,schema)=>strategicV02Object({proposal:schema,continuity:m.continuityProposal});
+  const packetSchema=strategicV02Object({operations:{type:"array",items:m.operation},continuity:m.continuityProposal});
+  const transportSpecs={
+    package_A:{instruction:"synthetic",schema:packetSchema,context:{}},
+    package_B:{instruction:"synthetic",schema:packetSchema,context:{}},
+    strategic_task:{instruction:"synthetic",schema:envelope(task,m.strategicTaskProposal),context:{}},
+    strategic_result:{instruction:"synthetic",schema:strategicV02Object({proposal:m.strategicResultProposal,response_continuity:m.continuityProposal,result_continuity:m.continuityProposal}),context:{}},
+    navigation:{instruction:"synthetic",schema:m.navigationProposal,context:{}}
+  };
+  function mockTransport(value,status=200){
+    let requestPayload=null;
+    const responseData=status===200?{status:"completed",usage:{input_tokens:100,output_tokens:20,input_tokens_details:{cached_tokens:0}},
+      output:[{type:"message",role:"assistant",content:[{type:"output_text",text:JSON.stringify(value)}]}]}:value;
+    const response={status,ok:status===200,clone:()=>({json:async()=>cp(responseData)}),json:async()=>cp(responseData)};
+    const calls=[],generate=strategicV02Generator({OPENAI_API_KEY:"synthetic-secret",STRATEGIC_ANALYSIS_MODEL:"mock-model"},calls,
+      async(url,init)=>{requestPayload=JSON.parse(init.body);return response;});
+    return {generate,calls,request:()=>requestPayload};
+  }
+  function strictShape(schema){
+    if(!schema||typeof schema!=="object")return false;
+    if(schema.type==="object"){
+      const keys=Object.keys(schema.properties||{});
+      return schema.additionalProperties===false&&Array.isArray(schema.required)&&schema.required.length===keys.length&&
+        keys.every(k=>schema.required.includes(k)&&strictShape(schema.properties[k]));
+    }
+    if(schema.type==="array")return strictShape(schema.items);
+    return schema.type==="string"||schema.type==="number"||schema.type==="integer"||schema.type==="boolean"||schema.type==="null";
+  }
+  await test("api_all_five_procedures_strict_schema",async()=>{
+    for(const [component,spec] of Object.entries(transportSpecs)){
+      const value=component.startsWith("package_")?{operations:[],continuity:pass}:component==="navigation"?{options:[]}:
+        component==="strategic_task"?{proposal:task,continuity:pass}:{proposal:makeResult(task),response_continuity:pass,result_continuity:pass};
+      const t=mockTransport(value);
+      await t.generate(component,spec);
+      const format=t.request().text.format;
+      if(format.type!=="json_schema"||format.strict!==true||!strictShape(format.schema)||format.name!=="oracle_v02_"+component)return false;
+    }
+    return true;
+  });
+  await test("api_packet_payload_roundtrip",async()=>{
+    const t=mockTransport({operations:[{...aOps[0],payload:JSON.stringify(aOps[0].payload)}],continuity:pass});
+    const value=await t.generate("package_A",transportSpecs.package_A);
+    return JSON.stringify(value.operations[0])===JSON.stringify(aOps[0])&&
+      t.request().text.format.schema.properties.operations.items.properties.payload.type==="string"&&
+      m.operation.properties.payload.type==="object";
+  });
+  await test("api_payload_bad_json_rejected",async()=>{
+    const t=mockTransport({operations:[{...aOps[0],payload:"{invalid"}],continuity:pass});
+    try{await t.generate("package_A",transportSpecs.package_A);return false;}catch(_){return true;}
+  });
+  await test("api_payload_nonobject_rejected",async()=>{
+    for(const value of ["null","[]","1",{},'"text"']){
+      const t=mockTransport({operations:[{...aOps[0],payload:value}],continuity:pass});
+      try{await t.generate("package_B",transportSpecs.package_B);return false;}catch(_){}
+    }return true;
+  });
+  await test("api_error_details_and_secret_redaction",async()=>{
+    const t=mockTransport({error:{type:"invalid_request_error",code:"unsupported_value",param:"text.format.type",
+      message:"Unsupported value; synthetic-secret sk-test-secret-123456"}},400);
+    try{await t.generate("package_A",transportSpecs.package_A);return false;}catch(_){}
+    const x=t.calls[0];return x.http_status===400&&x.status==="http_error"&&x.usage===null&&
+      x.api_error.param==="text.format.type"&&x.api_error.code==="unsupported_value"&&
+      !x.api_error.message.includes("synthetic-secret")&&!x.api_error.message.includes("sk-test-secret");
+  });
+  await test("api_success_usage",async()=>{
+    const t=mockTransport({options:[]});await t.generate("navigation",transportSpecs.navigation);
+    const x=t.calls[0];return x.status==="completed"&&x.http_status===200&&x.usage.input_tokens===100&&x.usage.output_tokens===20&&!x.api_error;
+  });
   return {ok:checks.every(x=>x.passed),passed:checks.filter(x=>x.passed).length,total:checks.length,checks};
 }
