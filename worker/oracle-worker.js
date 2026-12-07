@@ -1338,6 +1338,14 @@ export default {
       });
     };
 
+    // Isolated D1 smoke test; no production portal or OpenAI calls.
+    if (new URL(request.url).pathname === "/test/strategic-d1") {
+      if (new URL(request.url).origin !== EXPERIMENTAL_ORIGIN || env.DB) {
+        return new Response("Not found", {status:404});
+      }
+      return handleStrategicD1Smoke(request, env);
+    }
+
     if (origin && !SITE_ORIGINS.has(origin))
       return new Response("Origin not allowed", { status: 403 });
 
@@ -6688,3 +6696,69 @@ const STRATEGIC_ANALYSIS_V02 = (() => {
     restoreStrategicD1Version
   };
 })();
+
+/* Experimental D1 smoke test. Uses synthetic data and a new dialogue per run. */
+async function handleStrategicD1Smoke(request, env) {
+  const headers = {"Cache-Control":"no-store","X-Content-Type-Options":"nosniff","X-Robots-Tag":"noindex, nofollow","Referrer-Policy":"no-referrer"};
+  const reply=(body,status=200)=>new Response(JSON.stringify(body,null,2),{
+    status,headers:{...headers,"Content-Type":"application/json; charset=utf-8"}
+  });
+  const origin=request.headers.get("Origin");
+  if(origin && origin!==EXPERIMENTAL_ORIGIN) return reply({error:"Origin not allowed"},403);
+  if(request.method==="GET") {
+    return new Response(STRATEGIC_D1_TEST_HTML,{headers:{...headers,"Content-Type":"text/html; charset=utf-8",
+      "Content-Security-Policy":"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"}});
+  }
+  if(request.method!=="POST") return reply({error:"Method not allowed"},405);
+  const secret=String(env.ORACLE_TEST_TOKEN||"");
+  const provided=bearer(request);
+  if(secret.length<24 || !provided || provided.length>512) return reply({error:"Unauthorized"},401);
+  const [a,b]=await Promise.all([hashHex(secret),hashHex(provided)]);
+  let diff=0;for(let i=0;i<a.length;i++)diff|=a.charCodeAt(i)^b.charCodeAt(i);
+  if(diff!==0) return reply({error:"Unauthorized"},401);
+  if(!env.STRATEGIC_DB) return reply({error:"STRATEGIC_DB binding missing"},503);
+  try {
+    const report=await runStrategicD1Smoke(env.STRATEGIC_DB, "smoke-v02-"+crypto.randomUUID());
+    return reply(report,report.ok?200:500);
+  } catch (_) { return reply({ok:false,error:"Smoke test failed unexpectedly"},500); }
+}
+const STRATEGIC_D1_TEST_HTML = '<!doctype html><html lang="uk"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>D1 — контрольний тест</title><style>body{font:16px system-ui;max-width:760px;margin:48px auto;padding:20px}input,button{font:inherit;padding:10px;margin:8px 0}input{width:95%;box-sizing:border-box}pre{background:#f1f4f2;padding:16px;white-space:pre-wrap;overflow-wrap:anywhere}button{cursor:pointer}</style></head><body><h1>Оракул 0.2 — тест D1</h1><p>Лише експериментальний Worker. Тест використовує синтетичний діалог та не викликає OpenAI.</p><form id="f"><label for="t">Експериментальний пароль ORACLE_TEST_TOKEN</label><input id="t" type="password" required autocomplete="off"><button id="b">Запустити тест</button></form><pre id="r" aria-live="polite"></pre><script>const f=document.getElementById("f"),t=document.getElementById("t"),b=document.getElementById("b"),r=document.getElementById("r");f.addEventListener("submit",async e=>{e.preventDefault();const token=t.value.trim();t.value="";b.disabled=true;r.textContent="Виконання перевірок…";try{const x=await fetch(location.pathname,{method:"POST",headers:{Authorization:"Bearer "+token},cache:"no-store",credentials:"omit",redirect:"error"});r.textContent=JSON.stringify(await x.json(),null,2)}catch{r.textContent="Помилка з’єднання"}finally{b.disabled=false}});</script></body></html>';
+
+async function runStrategicD1Smoke(db, dialogueId) {
+  const m=STRATEGIC_ANALYSIS_V02, checks=[];
+  const check=(name,passed,diagnostics=[])=>{
+    checks.push({name,passed:Boolean(passed),codes:diagnostics.map(d=>d.code)});
+    return Boolean(passed);
+  };
+  const report=()=>({ok:checks.length===10&&checks.every(x=>x.passed),dialogue_id:dialogueId,passed:checks.filter(x=>x.passed).length,total:10,checks});
+  const context=(next_version)=>({dialogue_id:dialogueId,cycle_id:"smoke-cycle",stage:"A",next_version});
+  const packet=(id,version,fact)=>({package_id:id,cycle_id:"smoke-cycle",stage:"A",base_state_version:version,
+    operations:[{operation_id:id+"-op",operation_type:"add",target_field:"interest",target_id:"",
+      payload:{field:"evidence",item:fact},reason:"Synthetic D1 smoke test",evidence:["synthetic"],source:"test",related_operations:[]}],
+    status:null,operation_results:[],result_state_version:null,diagnostics:[]});
+  const before=await m.loadStrategicD1History(db,dialogueId);
+  if(!check("empty_dialogue",before.ok&&before.history===null,before.diagnostics))return report();
+  const init=await m.initializeStrategicD1History(db,dialogueId,"v1");
+  if(!check("initialize",init.ok&&init.history?.current_version==="v1",init.diagnostics))return report();
+  const first=packet("p1","v1","synthetic fact");
+  const applied=await m.commitStrategicD1Package(db,first,context("v2"));
+  if(!check("commit",applied.ok&&applied.package?.status==="applied"&&applied.history?.current_version==="v2",applied.diagnostics))return report();
+  const loaded=await m.loadStrategicD1History(db,dialogueId);
+  if(!check("read_back",loaded.ok&&loaded.revision===1&&loaded.history?.versions[1]?.state.interest.evidence.includes("synthetic fact"),loaded.diagnostics))return report();
+  const replay=await m.commitStrategicD1Package(db,first,context("v2"));
+  if(!check("idempotent_replay",replay.ok&&replay.replayed===true&&replay.revision===1,replay.diagnostics))return report();
+  const stale=await m.commitStrategicD1Package(db,packet("stale","v1","stale fact"),context("unused"));
+  if(!check("stale_version_rejected",!stale.ok,stale.diagnostics))return report();
+  const concurrent=await Promise.all([
+    m.commitStrategicD1Package(db,packet("race-a","v2","race a"),context("v3a")),
+    m.commitStrategicD1Package(db,packet("race-b","v2","race b"),context("v3b"))
+  ]);
+  if(!check("concurrent_write",concurrent.filter(x=>x.ok).length===1,concurrent.filter(x=>!x.ok).flatMap(x=>x.diagnostics)))return report();
+  const afterRace=await m.loadStrategicD1History(db,dialogueId);
+  if(!check("single_committed_version",afterRace.ok&&afterRace.revision===2&&afterRace.history?.versions.length===3,afterRace.diagnostics))return report();
+  const restored=await m.restoreStrategicD1Version(db,dialogueId,"v1","v4",afterRace.history.current_version);
+  if(!check("restore",restored.ok&&restored.history?.current_version==="v4",restored.diagnostics))return report();
+  const final=await m.loadStrategicD1History(db,dialogueId);
+  check("history_preserved",final.ok&&final.revision===3&&final.history?.versions.length===4&&final.history?.packages.length===2&&final.history?.versions[3]?.state.interest.evidence.length===0&&final.history?.versions[1]?.state.interest.evidence.includes("synthetic fact"),final.diagnostics);
+  return report();
+}
