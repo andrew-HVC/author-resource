@@ -3105,7 +3105,7 @@ const ORACLE_WORKER = {
     ].join(" ");
     const correctionInstructions = "КОРИГУВАННЯ 09–14, погоджені 03.12.2026. Це уточнення має пріоритет над попередніми інструкціями щодо публічного оформлення, співпраці, економічної самоорганізації, організаційного стану та прогресивності. У публічній відповіді називай інформаційні об’єкти статтями з повними назвами: «у статті “Фінансування Демонстраційної моделі середовища”». Внутрішні номери МС, РМС, СМ, АМ, АТ, назви файлів, версії та розширення не виводь. Номери залишай лише у службових структурованих полях для навігації і перевірки. Не говори «стаття передбачає» замість пояснення проектного положення: Модель середовища передбачає, а стаття розкриває. Цитуй тільки фактично використані джерела, використовуючи штатні посилання file_search; не вигадуй цитати. Якщо джерело є зведеним томом і точна стаття не встановлена, не приписуй йому конкретну статтю. За наявності предметного інтересу до співпраці заповнюй engagement_offer та engagement_focus за предметом: demo для розроблення Демонстраційної моделі середовища, recovery для формування вимог до відбудови, general для інших контактів. Для конкретної професійної участі у розробленні ДМС не обирай general. Плашка є єдиною пропозицією переходу до форми: у answer не додавай повторне запрошення, Markdown-посилання на форму або опис процедури. Відповідай змістовно, а інтерфейс надасть точку входу. Не повторюй уже надану плашку того самого напряму без нового явного запиту. Не вважай саму професію або інтерес до теми згодою на співпрацю. При поясненні економічної зацікавленості ранньої участі в консорціумі одразу розкривай механізм економічної самоорганізації, а не чекай прямого питання про залучення партнерів. Функціональні позиції економічно взаємозалежні: реалізація власного економічного інтересу потребує забезпечення суміжних позицій. Тому потенційний учасник зацікавлений у формуванні спроможностей інших учасників і залученні відсутніх суб’єктів. Саме ця взаємна зацікавленість утворює економічну основу самоорганізації консорціуму. Розрізняй поточний інтерес до виконання погоджених робіт і перспективний інтерес до формування позицій та інвестиційних об’єктів. Пояснюй як проектний механізм, не як встановлені контракти чи обов’язок залучати партнерів. У відповідях на запит «з ким співпрацювати зараз» першочергово називай чинну громадську ініціативу Моделі середовища. ГО «Демонстраційна модель середовища» — передбачена початкова організаційно-правова форма забезпечення розроблення, неприбуткова, без інституту членства; за погодженим станом на 03.12.2026 її створення передбачається, не стверджуй, що вона вже зареєстрована. Консорціум формується в процесі розроблення ДМС, не є ГО. Перевіряй чинні відомості за датою. Не вимагай вступу, не підміняй чинний суб’єкт невизначеним юридичним статусом. Шукай РМС-04; за релевантності включай її до related_topics. У відповіді про прогресивність МС обов’язково розкрий зв’язану послідовність (не лише список): заміна принципу комплексності принципом ієрархічних впливів → очікуване зменшення темпів ентропії → антиентропійність як проектна системна властивість → функціональні та економічні можливості → збільшення сукупної цінності НА ОДИНИЦЮ ВКЛАДЕНИХ ІНВЕСТИЦІЙ протягом життєвого циклу, з екологічними, ресурсними, функціональними, економічними й антропономічними наслідками → забезпечення умов для продуктивного життя кожної людини. Застосування відомих технологій не суперечить прогресивності нової композиції. Розрізняй очікувану властивість і емпіричний результат, не видавай причинну залежність за доведену. Завершуй предметним способом верифікації, якщо доречно. Редакційна дисципліна: проект, проектування, проектний і всі похідні через е. Застереження необхідні лише щодо реально невстановлених фактів та результатів; розміщуй одне стисливе застереження на відповідний предмет, не повторюй його в кожному абзаці чи підсумку. Не роби недоведеність центральною тезою замість розкриття змісту. Не приховуй істотної невизначеності, ризиків або обмежень. Не нав'язуй співпрацю. ДМС — мінімальна цілісна Модель середовища, а не лише цифрова система: фізичний оригінал та цифрова копія є взаємопов’язаними предметами проектування. Три результати — верифікація, передпроектні матеріали й технічні завдання для реалізації, формування консорціуму — взаємозалежні. Не представляй пілотування як обов’язкову стадію. У предметному діалозі про попит на відбудову розрізняй відновлення пошкоджених об’єктів з відомою функцією і нову організацію тотально зруйнованих територій, де ще не визначені вимоги. Не підміняй загальні вимоги вибором конкретної технології. Коли співрозмовник питає як сприяти визначенню вимог, розкривай можливість фахового внеску та сприяння створенню Робочої групи. Не примушуй переходити до МС. КОРИГУВАННЯ № 15. Формування інвестиційного середовища відбудови. У відповідях про економічну зацікавленість суб’єктів у сприянні створенню Робочої групи або формуванню вимог до відбудови обов’язково розкривай уже в першій відповіді, без додаткових навідних запитань, три пов’язані положення як основну тезу, а не другорядне доповнення. Перше: публічне оголошення про створення Робочої групи з формування вимог та умов конкурсу створює передумови формування інвестиційного середовища відбудови; прямо використовуй поняття «інвестиційне середовище відбудови». Друге: вже сама перспектива проведення конкурсу проектів організації тотально зруйнованих територій надає розробленню альтернативних проектів потенційної інвестиційної привабливості: саме розроблення таких проектів може стати самостійним об’єктом інвестування ще до визначення умов конкурсу, його проведення та початку фізичної відбудови. Не став виникнення цієї можливості в залежність від факту проведення конкурсу. Третє: економічна зацікавленість суб’єктів полягає у сприянні якнайшвидшому виникненню цього інвестиційного середовища, а не лише в підготовці до майбутніх замовлень. Починай відповідь з цієї причинно-наслідкової залежності; далі конкретизуй її відповідно до сфери діяльності співрозмовника. Розкривай можливості інвестування у розроблення проектів, формування консорціумів потенційних реалізаторів, встановлення економічних і функціональних взаємозв’язків, розвитку виробничих, технологічних і професійних спроможностей та завчасної підготовки систем реалізації як економічну діяльність, що може розпочатися задовго до фізичної відбудови. Розрізняй раннє опрацювання альтернатив і конкурсні пропозиції, що мають відповідати майбутнім спільним вимогам. Не підміняй основну тезу застереженнями: одним стислим предметним застереженням розмежуй інвестиційні передумови та гарантовані інвестиції, контракти чи конкурсні переваги; не приховуй істотних невизначеностей і ризиків. Створення Робочої групи та конкурс наразі є пропозиціями. Не підміняй формування загальних вимог розробленням МС або ДМС. Для деталізації використовуй РМС-06 редакції 0.2 від 03.12.2026. КОРИГУВАННЯ № 16. Збереження та розвиток стратегічної лінії діалогу. Це наскрізне правило для всіх предметних напрямів. Виявляй і зберігай предмет первинної зацікавленості співрозмовника протягом діалогу, враховуй його зміни та пріоритет поточного прямого запиту. Перед кожною наступною відповіддю враховуй уже розкриті причинно-наслідкові залежності та висновки, з якими співрозмовник справді погодився; не вважай мовчання або зацікавленість згодою. За змістових підстав розвивай діалог через наступний рівень системних взаємозалежностей, не повертаючись без необхідності до вже розкритих положень. Пояснюй залежність реалізації інтересів співрозмовника від відповідних системних умов та можливості його власного впливу на формування цих умов, якщо такі можливості обґрунтовані. Коли співрозмовник зіставляє очікування з активною позицією, розкривай наслідки обох варіантів саме в контексті раніше встановлених залежностей, включно з обмеженнями, витратами й невизначеністю, якщо вони істотні. Не підміняй цю лінію загальними рекомендаціями. Формуй conceptual_question і practical_question як змістове продовження досягнутого рівня діалогу, а не загальні тематичні питання; залишай поле порожнім, якщо доречного продовження немає. Забезпечуй самостійність висновків та рішень співрозмовника: не приписуй мотивів, не нав’язуй висновків, не приховуй альтернатив, не здійснюй примусового переходу до співпраці або МС чи ДМС. Якщо співрозмовник змінює тему, заперечує попередній висновок або бажає завершити діалог, поважай це. Критерій результативності — наступна відповідь враховує досягнутий рівень розуміння проблематики й за змістових підстав розвиває його.";
     const instructions = corpusInstructions + " " +
-      realizationInstructions + " " +
+      (v02AnswerContext?strategicV02RealizationScope(realizationInstructions,strategicV02TheoryOnly(question,userTurns)):realizationInstructions) + " " +
       (phase === "model" ? oracleWorldFrameInstructions + " " : "") +
       instructionsByDomain +
       (asksPersonalDomainTechnology ? " " + istotaExampleInstructions : "") +
@@ -7447,7 +7447,7 @@ const strategicV02Exact = (value, keys) => value !== null && typeof value === "o
 const strategicV02PacketInstruction = [
   "Return JSON with operations and continuity. The program assigns package, cycle and version identity.",
   "Only propose grounded operations, never a replacement state. Missing operations preserve the existing state.",
-  "Operation payload: add to collection {item: full collection item}; add to interest or initial_position {field,item}, where original is a nonempty string allowed ONLY when blank, and other permitted fields are arrays.",
+  "Operation payload: add to collection {item: full collection item}; add to interest or initial_position {field,item}, where original is a nonempty string allowed ONLY when blank. For array-valued state fields, add ONE scalar element per operation, never an array. For example add interest nature {field:\"nature\",item:\"academic\"}; NOT {field:\"nature\",item:[\"academic\"]}. For refine/revise changes, use the actual field type, including arrays when required by state_schema.",
   "For interest add supports original,nature,evidence; for initial_position add supports original,known_facts,unknown_factors.",
   "Refine current_subject or subject_relation {value}; refine or revise other supported fields {changes: permitted changed fields only}; change_status {status} plus status_evidence for conclusions; link/unlink {field,reference_id}; archive {}; change_topic {interest: full interest} only with a grounded topic_change subject_relation operation.",
   "refine/revise permitted: interest refined,nature,revision_reason; initial_position current,unknown_factors,revision_reason; causal_links cause,effect,conditions,basis,revision_reason; conclusions statement,basis,revision_reason; open_issues question,basis,significance,resolution; system_conditions statement,type,basis,significance,revision_reason; influence_options statement,type,expected_effect,prerequisites,basis,feasibility,user_position,revision_reason; perspectives subject,objective,type,basis,prerequisites,significance,revision_reason.",
@@ -7619,7 +7619,22 @@ function strategicV02WireInput(component,spec,shared,evidence){
     evidence_excerpts:excerpts,canonical_excerpts:shared},segmented,sameCriteria};
 }
 // One private, cycle-local corpus of actual provider retrieval results.
-function strategicV02SharedKnowledge(){
+function strategicV02TheoryOnly(query,history=[]){
+  const q=String(query||"");
+  const t=[q,...history.map(x=>typeof x==="string"?x:x?.content||"")].join(" ");
+  return /теоретичн|методолог|принцип.{0,40}(?:комплексност|ієрархічн)|ієрархі[яїює]\s+вплив/iu.test(q)&&
+    !/відбудов|фенікс|консорціум|демонстраційн|ДМС|фінанс|інвест|співпрац|участ|організаційн|громадськ|робоч[а-яіїєґ]*\s+груп|симптоматик|актуалізаці|поточн.{0,25}стан|реальн.{0,25}приклад|практичн|зовнішн|(?:СМ|АМ)[-–—]\d/iu.test(t);
+}
+function strategicV02RealizationScope(instructions,theoryOnly){
+  if(!theoryOnly)return instructions;
+  const blocks=instructions.split(/(?=РМС-0[1-7]\.\s)/u);
+  if(blocks.length!==8||!blocks[7].startsWith("РМС-07."))return instructions;
+  return blocks[0]+blocks[7];
+}
+function strategicV02AuxiliarySource(filename){
+  return /(?:^|[^\p{L}\p{N}])(?:СМ|АМ)[-–— ]\s*\d|симптоматик|актуалізаці/iu.test(String(filename||"").replace(/_/g," "));
+}
+function strategicV02SharedKnowledge(theoryOnly=false){
   const entries=[],searches=[];
   let chars=0;
   return {
@@ -7627,17 +7642,18 @@ function strategicV02SharedKnowledge(){
       const calls=(data?.output||[]).filter(x=>x.type==="file_search_call");
       for(const call of calls){
         const results=Array.isArray(call.results)?call.results:[];
-        let added=0;
+        let added=0,excluded_auxiliary=0;
         if(call.status==="completed")for(const r of results){
           if(typeof r?.file_id!=="string"||!r.file_id||typeof r.filename!=="string"||
              typeof r.text!=="string"||!r.text.trim()||!sourceLabel(r.filename))continue;
+          if(theoryOnly&&strategicV02AuxiliarySource(r.filename)){excluded_auxiliary++;continue;}
           if(entries.some(e=>e.file_id===r.file_id&&e.text===r.text))continue;
           if(entries.length>=16||chars+r.text.length>24000)continue;
           entries.push({id:"k"+(entries.length+1),file_id:r.file_id,filename:r.filename,
             label:sourceLabel(r.filename),text:r.text,found_by:component});
           chars+=r.text.length;added++;
         }
-        searches.push({component,status:call.status||"unknown",returned:results.length,added});
+        searches.push({component,status:call.status||"unknown",returned:results.length,added,excluded_auxiliary});
       }
     },
     snapshot(){return strategicV02Copy(entries);},
@@ -7810,11 +7826,11 @@ async function runStrategicV02Cycle(db,input,services) {
     const propose=async(previous=null)=>{
       const proposal=await services.generate(key,{
         instruction:strategicV02PacketInstruction+" Current stage: "+stage+"."+
-          (previous?" Repair only the execution dependencies in the supplied previously checked proposal. Preserve its grounded objectives and operation content; correct ordering and atomic groups. Reassess continuity of the repaired proposal. Do not invent additional facts or state changes.":""),
+          (previous?(previous.kind==="structure"?" Repair only the identified structural or payload errors in the previous proposal. Preserve the original grounded intent, evidence and all valid operations; return a structurally valid complete package and reassess continuity. Do not invent new state changes.":" Repair only the execution dependencies in the supplied previously checked proposal. Preserve its grounded objectives and operation content; correct ordering and atomic groups. Reassess continuity of the repaired proposal. Do not invent additional facts or state changes."):""),
         schema:strategicV02Object({operations:{type:"array",items:m.operation},continuity:m.continuityProposal}),
         state_schema:m.state,context:{...context,stage,package_id:packetId,
           history:stage==="A"?history:[],source_text:stage==="A"?record.query:context.response_text,
-          ...(previous?{dependency_repair:previous}:{})},
+          ...(previous?{[previous.kind==="structure"?"structural_repair":"dependency_repair"]:previous}:{})},
         attempt:previous?2:1,previous_errors:previous?.diagnostics||[]
       });
       if(!strategicV02Exact(proposal,["operations","continuity"])||!Array.isArray(proposal.operations)||proposal.operations.length>64)return null;
@@ -7826,14 +7842,49 @@ async function runStrategicV02Cycle(db,input,services) {
     if(!candidate){note(key,"proposal_rejected");return false;}
     let packet=candidate.packet;
     record.packages[stage]={input:packet,output:null};
-    if(!control(key,context,packet,candidate.assessment)){note(key,"continuity_not_released");return false;}
-    // Preview the real deterministic execution against the same state and
-    // archive snapshot. Retry only a dependency blockage, before any commit.
+    let usedRepair=false;
+    let allowed=control(key,context,packet,candidate.assessment);
+    if(!allowed){
+      const checked=m.validateOperationPackage(packet);
+      const shapeErrors=[...(checked.structure?.errors||[]),...(checked.payloads?.errors||[])];
+      if(!shapeErrors.length||candidate.assessment?.status==="unresolved"){
+        note(key,"continuity_not_released");return false;
+      }
+      usedRepair=true;
+      const log={original:strategicV02Copy(packet),errors:strategicV02Copy(shapeErrors),replacement:null,status:"rejected"};
+      record.packages[stage].structural_repair=log;
+      note(key,"structural_repair_attempted");
+      try{
+        const next=await propose({kind:"structure",operations:packet.operations,diagnostics:shapeErrors});
+        if(next){
+          log.replacement=strategicV02Copy(next.packet);
+          const prior=packet.operations,repaired=next.packet.operations;
+          const canonical=v=>Array.isArray(v)?"["+v.map(canonical).join(",")+"]":
+            v&&typeof v==="object"?"{"+Object.keys(v).sort().map(k=>JSON.stringify(k)+":"+canonical(v[k])).join(",")+"}":JSON.stringify(v);
+          const stable=prior.length===repaired.length&&prior.every(o=>{
+            const n=repaired.find(x=>x.operation_id===o.operation_id);
+            if(!n)return false;
+            if(m.validateOperationPayload(o).ok)return canonical(o)===canonical(n);
+            const {payload:oldPayload,...oldRest}=o,{payload:newPayload,...newRest}=n;
+            if(canonical(oldRest)!==canonical(newRest))return false;
+            // Only permit the lossless singleton-array to scalar correction.
+            return o.operation_type==="add"&&Array.isArray(oldPayload?.item)&&oldPayload.item.length===1&&
+              canonical({...oldPayload,item:oldPayload.item[0]})===canonical(newPayload);
+          });
+          if(stable&&m.validateOperationPackage(next.packet).ok&&control(key,context,next.packet,next.assessment)){
+            packet=next.packet;record.packages[stage].input=packet;allowed=true;
+            log.status="verified";note(key,"structural_repair_verified");
+          }
+        }
+      }catch(_){note(key,"structural_repair_failed");}
+      if(!allowed){note(key,"continuity_not_released");return false;}
+    }
+    // Preview deterministic execution. At most one repair call per package.
     const preview=p=>m.executeOperationPackage(context.state,p,{cycle_id:record.cycle_id,
       state_version:context.state_version,next_version:record.cycle_id+":state:"+stage,stage},snapshot.archives);
     const first=preview(packet);
     const cyclic=first.ok&&first.package?.diagnostics.some(d=>d.code==="cyclic_or_blocked_dependency");
-    if(cyclic){
+    if(cyclic&&!usedRepair){
       const repairLog={original:strategicV02Copy(packet),original_preview:strategicV02Copy(first.package),
         replacement:null,replacement_preview:null,status:"original_retained"};
       record.packages[stage].dependency_repair=repairLog;
@@ -8109,7 +8160,7 @@ async function handleStrategicV02Dialogue(request,env,ctx,body,question,cors,dia
   try{pricing=JSON.parse(env.STRATEGIC_V02_PRICING_JSON||"null");}catch(_){}
   const cycleId="v02-cycle-"+crypto.randomUUID();
   const run=async(publishAnswer=null)=>{
-  const knowledge=strategicV02SharedKnowledge();
+  const knowledge=strategicV02SharedKnowledge(strategicV02TheoryOnly(question,Array.isArray(body.history)?body.history:[]));
   const result=await runStrategicV02Cycle(env.STRATEGIC_DB,{
     dialogue_id:"v02-dialogue-"+id.toLowerCase(),cycle_id:cycleId,
     query:question,route:["conceptual","practical"].includes(body.navigation_route)?body.navigation_route:null
@@ -8191,13 +8242,14 @@ async function runStrategicV02CycleSmoke(db,prefix) {
     additional_results:[],unfulfilled_objectives:[],limitations:[],status:t?"completed":"not_applicable"});
   let seq=0;
   function fixture(dialogue,flags={}){
-    const stages=[],seen={};let answerCount=0,resultCount=0,bCount=0;
+    const stages=[],seen={};let answerCount=0,resultCount=0,bCount=0,aCount=0;
     const input={dialogue_id:prefix+"-"+dialogue,cycle_id:prefix+"-cycle-"+(++seq),query:"Explain the principle",route:null};
     const services={calls:[],generate:async(component,spec)=>{
       stages.push(component);seen[component]=cp(spec.context);
       if(component==="package_A"){
         if(flags.aThrow)throw Error("a");
-        return {operations:flags.aOps===undefined?cp(aOps):cp(flags.aOps),continuity:flags.aBlock?block:pass};
+        aCount++;
+        return {operations:flags.aRepair&&aCount>1?cp(flags.aRepair):flags.aOps===undefined?cp(aOps):cp(flags.aOps),continuity:flags.aBlock?block:pass};
       }
       if(component==="strategic_task")return {proposal:flags.taskBad?{}:cp(task),continuity:pass};
       if(component==="strategic_result"){
@@ -8695,6 +8747,56 @@ async function runStrategicV02CycleSmoke(db,prefix) {
   await test("incomplete_review_cannot_produce_verified_result",async()=>{
     const f=fixture("review-missing",{reviewMissing:true});let n=0;f.services.publishAnswer=()=>n++;
     const r=await f.run();return r.body.strategic_status==="fallback"&&r.diagnostic.strategic_result===null&&n===0&&!f.stages.includes("package_B");
+  });
+  await test("packet_add_scalar_contract_matches_validator",()=>{
+    const good=op("nature","interest",{field:"nature",item:"academic"});
+    const bad={...good,payload:{field:"nature",item:["academic"]}};
+    return m.validateOperationPayload(good).ok&&!m.validateOperationPayload(bad).ok&&strategicV02PacketInstruction.includes("ONE scalar element");
+  });
+  await test("structural_packet_repair_before_single_commit",async()=>{
+    const good=[op("original","interest",{field:"original",item:"Theoretical interest"}),op("nature","interest",{field:"nature",item:"academic"})];
+    const bad=cp(good);bad[1].payload.item=["academic"];
+    const f=fixture("structural-repair",{aOps:bad,aRepair:good});
+    const r=await f.run(),h=await m.loadStrategicD1History(db,f.input.dialogue_id);
+    return r.diagnostic.cycle.packages.A.structural_repair.status==="verified"&&
+      f.seen.strategic_task.state.interest.original==="Theoretical interest"&&
+      f.stages.filter(x=>x==="package_A").length===2&&h.history.packages.length===2;
+  });
+  await test("structural_packet_repair_rejects_changed_valid_operation",async()=>{
+    const good=[op("original","interest",{field:"original",item:"Theoretical interest"}),op("nature","interest",{field:"nature",item:"academic"})];
+    const bad=cp(good);bad[1].payload.item=["academic"];
+    good[0].payload.item="Invented interest";
+    const f=fixture("structural-altered",{aOps:bad,aRepair:good});
+    const r=await f.run();
+    return r.diagnostic.cycle.packages.A.structural_repair.status==="rejected"&&
+      r.diagnostic.cycle.packages.A.output===null&&f.seen.strategic_task.state.interest.original==="";
+  });
+  await test("structural_packet_retry_bounded",async()=>{
+    const bad=[op("nature","interest",{field:"nature",item:["academic"]})];
+    const f=fixture("structural-failed",{aOps:bad});
+    const r=await f.run();
+    return f.stages.filter(x=>x==="package_A").length===2&&r.diagnostic.cycle.packages.A.output===null;
+  });
+  await test("semantic_block_never_structurally_retried",async()=>{
+    const f=fixture("no-semantic-retry",{aBlock:true});await f.run();
+    return f.stages.filter(x=>x==="package_A").length===1;
+  });
+  await test("theoretical_scope_preserves_practical_and_mixed_requests",()=>{
+    const q="Поясніть теоретичні засади Моделі середовища.";
+    return strategicV02TheoryOnly(q)&&!strategicV02TheoryOnly(q+" Як це застосувати до відбудови?")&&
+      !strategicV02TheoryOnly(q,[{content:"Розглядаємо консорціум."}]);
+  });
+  await test("theoretical_scope_retains_normative_header_and_progress_block",()=>{
+    const original="Header "+Array.from({length:7},(_,i)=>"РМС-0"+(i+1)+". Content "+(i+1)+" ").join("");
+    const scoped=strategicV02RealizationScope(original,true);
+    return scoped==="Header РМС-07. Content 7 "&&strategicV02RealizationScope(original,false)===original&&
+      strategicV02RealizationScope("Unknown layout",true)==="Unknown layout";
+  });
+  await test("theoretical_shared_corpus_excludes_auxiliary_only_in_narrow_scope",()=>{
+    const k=strategicV02SharedKnowledge(true),all=strategicV02SharedKnowledge();
+    const aux={...chunk,filename:"СМ-002_Київ_0.1.docx",text:"Symptoms."};
+    k.ingest(retrieval([aux,chunk]),"strategic_task");all.ingest(retrieval([aux,chunk]),"strategic_task");
+    return k.snapshot().length===1&&k.snapshot()[0].filename===chunk.filename&&k.summary().searches[0].excluded_auxiliary===1&&all.snapshot().length===2;
   });
   return {ok:checks.every(x=>x.passed),passed:checks.filter(x=>x.passed).length,total:checks.length,checks};
 }
