@@ -1338,6 +1338,11 @@ const ORACLE_WORKER = {
       });
     };
 
+    // 0.3: read-only corpus verification, isolated from the dialogue cycle.
+    if (new URL(request.url).pathname === "/test/corpus-v03") {
+      return handleCorpusV03Test(request, env);
+    }
+
     // Isolated D1 smoke test; no production portal or OpenAI calls.
     if (["/test/strategic-d1","/test/strategic-task-result","/test/strategic-continuity","/test/strategic-navigation","/test/strategic-cycle"].includes(new URL(request.url).pathname)) {
       if (new URL(request.url).origin !== EXPERIMENTAL_ORIGIN || env.DB) {
@@ -8799,4 +8804,77 @@ async function runStrategicV02CycleSmoke(db,prefix) {
     return k.snapshot().length===1&&k.snapshot()[0].filename===chunk.filename&&k.summary().searches[0].excluded_auxiliary===1&&all.snapshot().length===2;
   });
   return {ok:checks.every(x=>x.passed),passed:checks.filter(x=>x.passed).length,total:checks.length,checks};
+}
+
+
+/* 0.3 corpus verification — no Responses API, no database or corpus mutations. */
+const CORPUS_V03_TEST_STORE = "vs_6b17ab947e888191ada519f3261ee07c";
+const CORPUS_V03_TEST_HTML = `<!doctype html><html lang="uk"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Оракул 0.3 — корпус знань</title><style>body{font:16px system-ui;max-width:900px;margin:40px auto;padding:16px}input,button{font:inherit;padding:10px;margin:8px 0}input{width:90%}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f2f5f2;padding:16px}button{cursor:pointer}</style></head><body><h1>Оракул 0.3 — контроль корпусу</h1><p>Перевірка індексації, семантичного пошуку, адресного читання та інвентаризації. Лише експериментальний контур.</p><form id="f"><label for="t">ORACLE_TEST_TOKEN</label><br><input id="t" type="password" required autocomplete="off"><br><button id="b">Перевірити корпус</button></form><pre id="r" aria-live="polite"></pre><button id="download" hidden>Завантажити повний реєстр JSON</button><script>
+const f=document.getElementById("f"),t=document.getElementById("t"),b=document.getElementById("b"),r=document.getElementById("r"),d=document.getElementById("download");let report=null;
+f.addEventListener("submit",async e=>{e.preventDefault();const token=t.value.trim();t.value="";b.disabled=true;d.hidden=true;report=null;
+const call=async body=>{const res=await fetch(location.pathname,{method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json"},body:JSON.stringify(body),credentials:"omit",redirect:"error",cache:"no-store"});const data=await res.json();if(!res.ok)throw Error(data.error||("HTTP "+res.status));return data};
+try{r.textContent="Перевірка сховища…";const summary=await call({mode:"summary"});const files=[];const ids=summary.files.map(x=>x.id);
+for(let i=0;i<ids.length;i+=20){r.textContent=JSON.stringify(summary.checks,null,2)+"\nІнвентаризація: "+i+"/"+ids.length;const batch=await call({mode:"names",ids:ids.slice(i,i+20)});files.push(...batch.files)}
+const good=files.filter(x=>typeof x.filename==="string"&&x.filename.length>0);const inventoryOk=good.length===ids.length&&new Set(good.map(x=>x.filename)).size===ids.length;
+report={...summary,inventory:files,checks:{...summary.checks,all_filenames_resolved:good.length===ids.length,unique_filenames:inventoryOk},ok:summary.ok&&inventoryOk};
+r.textContent=JSON.stringify({ok:report.ok,store:report.store,counts:report.counts,checks:report.checks,search:report.search,address_sample:report.address_sample,inventory_count:files.length},null,2);d.hidden=false;
+}catch(err){r.textContent=String(err.message||err)}finally{b.disabled=false}});
+d.addEventListener("click",()=>{if(!report)return;const url=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:"application/json"}));const a=document.createElement("a");a.href=url;a.download="Oracle_v03_corpus_inventory.json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)});
+</script></body></html>`;
+async function handleCorpusV03Test(request,env) {
+  const url=new URL(request.url);
+  if(url.origin!==EXPERIMENTAL_ORIGIN||env.DB)return new Response("Not found",{status:404});
+  const origin=request.headers.get("Origin");
+  if(origin&&origin!==url.origin)return new Response("Forbidden",{status:403});
+  const headers={"Cache-Control":"no-store","X-Content-Type-Options":"nosniff","Referrer-Policy":"no-referrer","X-Robots-Tag":"noindex, nofollow"};
+  const reply=(body,status=200)=>new Response(JSON.stringify(body),{status,headers:{...headers,"Content-Type":"application/json; charset=utf-8"}});
+  if(request.method==="GET")return new Response(CORPUS_V03_TEST_HTML,{headers:{...headers,"Content-Type":"text/html; charset=utf-8","Content-Security-Policy":"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"}});
+  if(request.method!=="POST")return reply({error:"Method not allowed"},405);
+  const secret=String(env.ORACLE_TEST_TOKEN||""),provided=bearer(request);
+  if(secret.length<24||!provided||provided.length>512)return reply({error:"Unauthorized"},401);
+  const [a,b]=await Promise.all([hashHex(secret),hashHex(provided)]);
+  let diff=0;for(let i=0;i<a.length;i++)diff|=a.charCodeAt(i)^b.charCodeAt(i);
+  if(diff)return reply({error:"Unauthorized"},401);
+  if(env.ORACLE_VECTOR_STORE_ID!==CORPUS_V03_TEST_STORE||!env.OPENAI_API_KEY)return reply({error:"Experimental vector store binding or API key is not configured"},409);
+  let body;try{const raw=await request.text();if(raw.length>16000)return reply({error:"Request too large"},413);body=JSON.parse(raw)}catch{return reply({error:"Invalid JSON"},400)}
+  if(!body||!["summary","names"].includes(body.mode))return reply({error:"Invalid mode"},400);
+  const base="/vector_stores/"+encodeURIComponent(CORPUS_V03_TEST_STORE);
+  const api=async(path,method="GET",payload=null)=>{
+    const response=await fetch("https://api.openai.com/v1"+path,{method,headers:{Authorization:"Bearer "+env.OPENAI_API_KEY,"Content-Type":"application/json","OpenAI-Beta":"assistants=v2"},...(payload?{body:JSON.stringify(payload)}:{})});
+    if(!response.ok)throw Error("OpenAI HTTP "+response.status+" ("+method+" "+path.split("?")[0]+")");
+    return response.json();
+  };
+  const list=async()=>{
+    const files=[],seen=new Set();let cursor=null;
+    for(let page=0;page<10;page++){
+      const p=await api(base+"/files?limit=100"+(cursor?"&after="+encodeURIComponent(cursor):""));
+      if(!Array.isArray(p.data))throw Error("Invalid file list");
+      for(const x of p.data){if(typeof x.id!=="string"||seen.has(x.id))throw Error("Invalid or repeated file ID");seen.add(x.id);files.push({id:x.id,status:x.status,error_code:x.last_error?.code||null})}
+      if(!p.has_more)return files;
+      if(typeof p.last_id!=="string"||p.last_id===cursor)throw Error("Invalid file list cursor");
+      cursor=p.last_id;
+    }
+    throw Error("File list pagination exceeded");
+  };
+  try{
+    const files=await list();
+    if(body.mode==="names"){
+      const ids=body.ids;
+      if(!Array.isArray(ids)||ids.length<1||ids.length>20||new Set(ids).size!==ids.length||ids.some(id=>typeof id!=="string"||!files.some(x=>x.id===id)))return reply({error:"Invalid inventory selection"},400);
+      const results=[];
+      for(let i=0;i<ids.length;i+=5){results.push(...await Promise.all(ids.slice(i,i+5).map(async id=>{try{const x=await api("/files/"+encodeURIComponent(id));return {id,filename:typeof x.filename==="string"?x.filename:null}}catch(e){return {id,filename:null,error:String(e.message).slice(0,250)}}})))}
+      return reply({files:results});
+    }
+    const store=await api(base),counts=store.file_counts||{};
+    const checks={correct_store:store.id===CORPUS_V03_TEST_STORE,expected_count:counts.total===105&&files.length===105,indexing_complete:store.status==="completed"&&counts.completed===105&&counts.failed===0&&counts.in_progress===0&&counts.cancelled===0&&files.every(x=>x.status==="completed"),semantic_search:false,address_read:false};
+    let search=[],address_sample=null;
+    if(checks.correct_store&&checks.indexing_complete){
+      const s=await api(base+"/search","POST",{query:"МС-022 Екологічний каркас території",max_num_results:5});
+      search=(Array.isArray(s.data)?s.data:[]).filter(x=>files.some(f=>f.id===x.file_id)&&Array.isArray(x.content)&&x.content.some(c=>c.type==="text"&&typeof c.text==="string"&&c.text.trim())).map(x=>({file_id:x.file_id,filename:x.filename,score:x.score}));
+      checks.semantic_search=search.length>0;
+      const target=search.find(x=>/^МС-022(?:\b|[ _—–-])/u.test(x.filename||""))||search[0];
+      if(target){const p=await api(base+"/files/"+encodeURIComponent(target.file_id)+"/content");const chunks=(Array.isArray(p.data)?p.data:[]).filter(x=>x.type==="text"&&typeof x.text==="string"&&x.text.trim());address_sample={file_id:target.file_id,filename:target.filename,text_blocks:chunks.length,characters:chunks.reduce((n,x)=>n+x.text.length,0),has_more:p.has_more===true};checks.address_read=chunks.length>0}
+    }
+    return reply({ok:Object.values(checks).every(Boolean),store:{id:store.id,name:store.name,status:store.status,usage_bytes:store.usage_bytes},counts,checks,search,address_sample,files});
+  }catch(e){return reply({error:String(e.message||"Corpus API error").slice(0,300)},502)}
 }
