@@ -8814,7 +8814,7 @@ const f=document.getElementById("f"),t=document.getElementById("t"),b=document.g
 f.addEventListener("submit",async e=>{e.preventDefault();const token=t.value.trim();t.value="";b.disabled=true;d.hidden=true;report=null;
 const call=async body=>{const res=await fetch(location.pathname,{method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json"},body:JSON.stringify(body),credentials:"omit",redirect:"error",cache:"no-store"});const data=await res.json();if(!res.ok)throw Error(data.error||("HTTP "+res.status));return data};
 try{r.textContent="Перевірка сховища…";const summary=await call({mode:"summary"});const files=[];const ids=summary.files.map(x=>x.id);
-for(let i=0;i<ids.length;i+=20){r.textContent=JSON.stringify(summary.checks,null,2)+"\nІнвентаризація: "+i+"/"+ids.length;const batch=await call({mode:"names",ids:ids.slice(i,i+20)});files.push(...batch.files)}
+for(let i=0;i<ids.length;i+=20){r.textContent=JSON.stringify(summary.checks,null,2)+String.fromCharCode(10)+"Інвентаризація: "+i+"/"+ids.length;const batch=await call({mode:"names",ids:ids.slice(i,i+20)});files.push(...batch.files)}
 const good=files.filter(x=>typeof x.filename==="string"&&x.filename.length>0);const inventoryOk=good.length===ids.length&&new Set(good.map(x=>x.filename)).size===ids.length;
 report={...summary,inventory:files,checks:{...summary.checks,all_filenames_resolved:good.length===ids.length,unique_filenames:inventoryOk},ok:summary.ok&&inventoryOk};
 r.textContent=JSON.stringify({ok:report.ok,store:report.store,counts:report.counts,checks:report.checks,search:report.search,address_sample:report.address_sample,inventory_count:files.length},null,2);d.hidden=false;
