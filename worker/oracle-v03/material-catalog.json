@@ -1,0 +1,1493 @@
+{
+  "schema_version": 1,
+  "oracle_revision": "0.3",
+  "status": "initial_unverified_catalog",
+  "source": {
+    "commit": "0f01e7c248bdb30af51a1fe2a132d3db5b42df98",
+    "path": "worker/oracle-worker.js",
+    "registry": "PUBLIC_MATERIAL_TITLES"
+  },
+  "note": "Назви та ідентифікатори перенесено з наявного реєстру. null означає відсутність перевірених даних, а не відсутність матеріалу або публічного доступу. Не використовувати null або саму назву як доказ доступу до тексту.",
+  "items": [
+    {
+      "id": "АТ-001",
+      "title": "Модель середовища",
+      "kind": "АТ",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "АТ-002",
+      "title": "Просторова модель середовища",
+      "kind": "АТ",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "АТ-003",
+      "title": "Цифрова копія",
+      "kind": "АТ",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "АТ-004",
+      "title": "Проєктна цифрова копія",
+      "kind": "АТ",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "АТ-005",
+      "title": "Керуюча цифрова копія",
+      "kind": "АТ",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "АТ-006",
+      "title": "Цифровий економічний об’єкт",
+      "kind": "АТ",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "АТ-007",
+      "title": "Цифровий інвестиційний об’єкт",
+      "kind": "АТ",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "АТ-008",
+      "title": "Пісочниця",
+      "kind": "АТ",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "АТ-009",
+      "title": "Композиційна пісочниця",
+      "kind": "АТ",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "АТ-010",
+      "title": "Тестовий цифровий об’єкт",
+      "kind": "АТ",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "АТ-011",
+      "title": "Керуючі норми",
+      "kind": "АТ",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "АТ-012",
+      "title": "Нормативне врядування",
+      "kind": "АТ",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "АТ-013",
+      "title": "Кластерна громада",
+      "kind": "АТ",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "АТ-014",
+      "title": "Кластер",
+      "kind": "АТ",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "АТ-015",
+      "title": "Несуча здатність території",
+      "kind": "АТ",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "АТ-016",
+      "title": "Розрахункова самодостатність кластера",
+      "kind": "АТ",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "АТ-017",
+      "title": "Спроможність",
+      "kind": "АТ",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "АТ-018",
+      "title": "Дефіцит спроможності",
+      "kind": "АТ",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "АТ-019",
+      "title": "Запит домену",
+      "kind": "АТ",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "АТ-020",
+      "title": "Персональний домен людини",
+      "kind": "АТ",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "АТ-021",
+      "title": "Коефіцієнт людської впорядкованості (КЛВ/H)",
+      "kind": "АТ",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "АТ-022",
+      "title": "Антропономіка",
+      "kind": "АТ",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "АТ-023",
+      "title": "Людський потенціал",
+      "kind": "АТ",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "АТ-024",
+      "title": "Антиентропійна поведінка",
+      "kind": "АТ",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "АТ-025",
+      "title": "KWATT",
+      "kind": "АТ",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "АТ-026",
+      "title": "Редемпція",
+      "kind": "АТ",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "АТ-027",
+      "title": "Фізична основа вартості",
+      "kind": "АТ",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "АТ-028",
+      "title": "Вартість",
+      "kind": "АТ",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "АТ-029",
+      "title": "Економічний стан",
+      "kind": "АТ",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "АТ-030",
+      "title": "Економічне право",
+      "kind": "АТ",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "АТ-034",
+      "title": "Верифікація",
+      "kind": "АТ",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "АТ-035",
+      "title": "Простежуваність",
+      "kind": "АТ",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "АТ-036",
+      "title": "Цифровий реєстр середовища",
+      "kind": "АТ",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "АТ-037",
+      "title": "Економічна подія",
+      "kind": "АТ",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "АТ-038",
+      "title": "Економічний результат",
+      "kind": "АТ",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "АТ-039",
+      "title": "Економічний процес",
+      "kind": "АТ",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "АТ-040",
+      "title": "Зобов’язання",
+      "kind": "АТ",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "АТ-045",
+      "title": "Походження економічного результату",
+      "kind": "АТ",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "АТ-046",
+      "title": "Економічна кваліфікація",
+      "kind": "АТ",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "АТ-047",
+      "title": "Економічний перехід",
+      "kind": "АТ",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "АТ-048",
+      "title": "Економічна операція",
+      "kind": "АТ",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "АТ-049",
+      "title": "Транзакція",
+      "kind": "АТ",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "АТ-050",
+      "title": "Цифровий актив",
+      "kind": "АТ",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "АТ-051",
+      "title": "Смартконтракт",
+      "kind": "АТ",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "АТ-052",
+      "title": "Блокчейн",
+      "kind": "АТ",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "АТ-053",
+      "title": "Розподілений реєстр",
+      "kind": "АТ",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "АТ-054",
+      "title": "Консенсус",
+      "kind": "АТ",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "АТ-055",
+      "title": "Кластерний реєстр",
+      "kind": "АТ",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "АТ-056",
+      "title": "Датацентр кластера",
+      "kind": "АТ",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "АТ-057",
+      "title": "Міжкластерна подія",
+      "kind": "АТ",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "АТ-058",
+      "title": "Спільний ідентифікатор",
+      "kind": "АТ",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "АТ-059",
+      "title": "Ідентифікація",
+      "kind": "АТ",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "АТ-060",
+      "title": "Автентифікація",
+      "kind": "АТ",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "АТ-061",
+      "title": "Авторизація",
+      "kind": "АТ",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "АТ-062",
+      "title": "Цифровий підпис",
+      "kind": "АТ",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "АТ-130",
+      "title": "Цілісна Модель середовища",
+      "kind": "АТ",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "АТ-131",
+      "title": "Демонстраційна модель середовища",
+      "kind": "АТ",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "АТ-132",
+      "title": "Екологічний каркас",
+      "kind": "АТ",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "АТ-135",
+      "title": "Лінійний інфраструктурний каркас",
+      "kind": "АТ",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "АТ-137",
+      "title": "Біотехнологічний комплекс",
+      "kind": "АТ",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "АТ-142",
+      "title": "Функціональна спільнота",
+      "kind": "АТ",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "АТ-145",
+      "title": "Приватний економічний контур домену",
+      "kind": "АТ",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "АТ-146",
+      "title": "Суспільний економічний об’єкт",
+      "kind": "АТ",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "АТ-160",
+      "title": "Гарантовані майбутні потреби",
+      "kind": "АТ",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "АТ-162",
+      "title": "Фрактальна економіка",
+      "kind": "АТ",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "АТ-163",
+      "title": "Економіка капіталу",
+      "kind": "АТ",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "АТ-167",
+      "title": "Стандарти сумісності Нової композиції технологій",
+      "kind": "АТ",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "АТ-168",
+      "title": "Нова композиція технологій",
+      "kind": "АТ",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "АТ-169",
+      "title": "Пуповина",
+      "kind": "АТ",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "АТ-170",
+      "title": "Фенікс",
+      "kind": "АТ",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "АТ-174",
+      "title": "Синтетична екосистема",
+      "kind": "АТ",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "АТ-175",
+      "title": "Натуральна екосистема",
+      "kind": "АТ",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "АТ-176",
+      "title": "Антропогенне середовище",
+      "kind": "АТ",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "АТ-177",
+      "title": "Техногенне середовище",
+      "kind": "АТ",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "АТ-178",
+      "title": "Урбанізована територія",
+      "kind": "АТ",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "АТ-179",
+      "title": "Зона антропогенного впливу",
+      "kind": "АТ",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "АТ-180",
+      "title": "Екологічний слід",
+      "kind": "АТ",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "АТ-181",
+      "title": "Стаціонарне мультикультурне поле",
+      "kind": "АТ",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "АТ-182",
+      "title": "Містобудівний екструдер",
+      "kind": "АТ",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "АТ-183",
+      "title": "Прямий економічний облік",
+      "kind": "АТ",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "АТ-184",
+      "title": "Виробничий ланцюг",
+      "kind": "АТ",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "АТ-185",
+      "title": "Ланцюг вартості",
+      "kind": "АТ",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "МС-001",
+      "title": "Передмова. Про характер демонстраційного проєкту",
+      "kind": "МС",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "МС-002",
+      "title": "Основні терміни та поняття концепції «Модель середовища»",
+      "kind": "МС",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "МС-003",
+      "title": "Стратегія потребує попередньо визначеної моделі",
+      "kind": "МС",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "МС-004",
+      "title": "Що таке Модель середовища",
+      "kind": "МС",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "МС-005",
+      "title": "Модель середовища як предмет і проєктна дисципліна",
+      "kind": "МС",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "МС-006",
+      "title": "Здорове середовище — здорова людина — здорове суспільство — продуктивне життя",
+      "kind": "МС",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "МС-007",
+      "title": "Людський потенціал як первинний критерій якості середовища",
+      "kind": "МС",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "МС-008",
+      "title": "Передпроєктні пропозиції",
+      "kind": "МС",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "МС-009",
+      "title": "Єдине авторство архітектури загальної моделі",
+      "kind": "МС",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "МС-010",
+      "title": "Стратегія впливу vs комплексна стратегія",
+      "kind": "МС",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "МС-011",
+      "title": "Рафінована модель середовища",
+      "kind": "МС",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "МС-012",
+      "title": "Реальна територія як просторова основа",
+      "kind": "МС",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "МС-013",
+      "title": "Мультифункціональність об’єктів як принцип організації середовища",
+      "kind": "МС",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "МС-014",
+      "title": "Нова композиція існуючих технологій",
+      "kind": "МС",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "МС-015",
+      "title": "Доказовість і валідація проєктних тверджень",
+      "kind": "МС",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "МС-016",
+      "title": "Модель у часі: сценарії, етапність і перехід до перетворення існуючого середовища",
+      "kind": "МС",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "МС-017",
+      "title": "Природні умови як фундаментальна данність",
+      "kind": "МС",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "МС-018",
+      "title": "Нативні екосистеми",
+      "kind": "МС",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "МС-019",
+      "title": "Первинне функціональне зонування території: екологічний каркас і зона антропогенного впливу",
+      "kind": "МС",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "МС-020",
+      "title": "Природна і синтетична екосистеми",
+      "kind": "МС",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "МС-021",
+      "title": "Чому антропогенне середовище розглядається як урбанізована територія",
+      "kind": "МС",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "МС-022",
+      "title": "Екологічний каркас",
+      "kind": "МС",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "МС-023",
+      "title": "Водна архітектура території: водний баланс, водообмін і регулювання водних систем",
+      "kind": "МС",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "МС-024",
+      "title": "Несуча здатність території",
+      "kind": "МС",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "МС-025",
+      "title": "Енергетична самодостатність території",
+      "kind": "МС",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "МС-026",
+      "title": "Енергетична архітектура території",
+      "kind": "МС",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "МС-027",
+      "title": "Інфраструктурний поліфункціональний комплекс",
+      "kind": "МС",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "МС-028",
+      "title": "Лінійний інфраструктурний каркас і зв’язність території",
+      "kind": "МС",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "МС-029",
+      "title": "Транспортна система",
+      "kind": "МС",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "МС-030",
+      "title": "Система розселення",
+      "kind": "МС",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "МС-031",
+      "title": "Будівельна типологія Моделі середовища",
+      "kind": "МС",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "МС-032",
+      "title": "Технології будівництва об’єктів Моделі середовища",
+      "kind": "МС",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "МС-033",
+      "title": "Стаціонарне поле: принципи, роботизація та відновлення родючості ґрунтів",
+      "kind": "МС",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "МС-034",
+      "title": "Біотехнологічний комплекс",
+      "kind": "МС",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "МС-035",
+      "title": "Агровиробнича система повного циклу",
+      "kind": "МС",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "МС-036",
+      "title": "Ресурсний баланс і замкнені цикли речовин",
+      "kind": "МС",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "МС-037",
+      "title": "Виявлення кластера, визначення його населення та формування кластерної громади",
+      "kind": "МС",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "МС-038",
+      "title": "Оцифровуваність об’єктів синтетичної екосистеми та створення їхніх цифрових копій",
+      "kind": "МС",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "МС-039",
+      "title": "Цифровий реєстр середовища: дані, події, походження та верифікація",
+      "kind": "МС",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "МС-040",
+      "title": "Соціальна типологія Моделі середовища",
+      "kind": "МС",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "МС-041",
+      "title": "Адміністративна й інституційна архітектура",
+      "kind": "МС",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "МС-042",
+      "title": "Стійкість, відмовостійкість і регенеративність мережі кластерів",
+      "kind": "МС",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "МС-043",
+      "title": "Антропономіка",
+      "kind": "МС",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "МС-044",
+      "title": "Система цифрових копій як основа майбутньої економіки",
+      "kind": "МС",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "МС-045",
+      "title": "Облік матеріальних, енергетичних і фінансових потоків",
+      "kind": "МС",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "МС-046",
+      "title": "Фізична основа вартості в Моделі середовища",
+      "kind": "МС",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "МС-047",
+      "title": "KWATT як інтегральна одиниця представлення економічного стану",
+      "kind": "МС",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "МС-048",
+      "title": "Блокчейн, смартконтракти та цифрові активи",
+      "kind": "МС",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "МС-049",
+      "title": "Цифрове представлення продукції: походження, перетворення та економічні стани",
+      "kind": "МС",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "МС-050",
+      "title": "Цифрове управління виробничими ланцюгами",
+      "kind": "МС",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "МС-051",
+      "title": "Проєкт «Фенікс»",
+      "kind": "МС",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "МС-052",
+      "title": "Відновлення України після війни: масштаб, міжнародна рамка та відповідність Просторової моделі середовища",
+      "kind": "МС",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "МС-053",
+      "title": "Екосистема розвитку Моделі середовища",
+      "kind": "МС",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "МС-054",
+      "title": "Цілісна Модель середовища",
+      "kind": "МС",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "МС-055",
+      "title": "Модель середовища як спільний предмет для галузей",
+      "kind": "МС",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "МС-056",
+      "title": "Інвестиційне середовище як екосистема",
+      "kind": "МС",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "МС-057",
+      "title": "Модель середовища як нове інвестиційне поле",
+      "kind": "МС",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "МС-058",
+      "title": "Отримані дані та перехід до наступної проєктної стадії",
+      "kind": "МС",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "МС-059",
+      "title": "Одновимірний поліфункціональний містобудівний комплекс",
+      "kind": "МС",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "МС-060",
+      "title": "Типологія об’єктів і систем Моделі середовища",
+      "kind": "МС",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "МС-061",
+      "title": "Просторова типологія Моделі середовища",
+      "kind": "МС",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "МС-062",
+      "title": "Містобудівна типологія Моделі середовища",
+      "kind": "МС",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "МС-063",
+      "title": "Інфраструктурна типологія Моделі середовища",
+      "kind": "МС",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "МС-064",
+      "title": "Передумови для визначення економічної типології",
+      "kind": "МС",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "МС-065",
+      "title": "Тваринництво, аквакультура та рибне господарство у Моделі середовища",
+      "kind": "МС",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "МС-066",
+      "title": "Соціальна організація кластерної громади",
+      "kind": "МС",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "МС-067",
+      "title": "Персональний домен людини",
+      "kind": "МС",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "МС-068",
+      "title": "Постполітичність як теоретична характеристика трансформації політичної системи",
+      "kind": "МС",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "МС-069",
+      "title": "Система прямого економічного обліку",
+      "kind": "МС",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "МС-070",
+      "title": "Захист постгрошової економіки від маніпулювання та фальсифікації",
+      "kind": "МС",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "МС-071",
+      "title": "Джерела зростання фрактальної економіки",
+      "kind": "МС",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "МС-072",
+      "title": "Перехідний фіатний інвестиційний контур Моделі середовища",
+      "kind": "МС",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "МС-073",
+      "title": "Релевантність Моделі середовища світовим тенденціям, стратегіям, вимогам донорів та законодавству",
+      "kind": "МС",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "МС-074",
+      "title": "Містобудівний екструдер",
+      "kind": "МС",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "МС-075",
+      "title": "Організаційно-правові суб’єкти виробничої та господарської діяльності",
+      "kind": "МС",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "МС-076",
+      "title": "Редемпція як механізм виконання економічного права",
+      "kind": "МС",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "МС-077",
+      "title": "Нормативне врядування та керуючі норми",
+      "kind": "МС",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "МС-078",
+      "title": "Пісочниця реального стану",
+      "kind": "МС",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "МС-079",
+      "title": "Приватний економічний контур домену як механізм свободи та саморегуляції",
+      "kind": "МС",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "МС-080",
+      "title": "Суспільний економічний об’єкт",
+      "kind": "МС",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "МС-081",
+      "title": "КЛВ як механізм стимулювання антиентропійної поведінки",
+      "kind": "МС",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "МС-082",
+      "title": "Розрахункова самодостатність кластера",
+      "kind": "МС",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "МС-083",
+      "title": "Макроекономічна агрегація та агреговане поле майбутніх потреб",
+      "kind": "МС",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "МС-084",
+      "title": "Гарантовані майбутні потреби та рекурсивна економічна структура",
+      "kind": "МС",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "МС-085",
+      "title": "Від запиту домену до необхідної спроможності",
+      "kind": "МС",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "МС-086",
+      "title": "Простежуване походження економічного результату",
+      "kind": "МС",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "МС-087",
+      "title": "Приватність персонального домену та верифікація без розкриття даних",
+      "kind": "МС",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "МС-088",
+      "title": "Стандарти сумісності Нової композиції технологій",
+      "kind": "МС",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "РМС-01",
+      "title": "Демонстраційна модель середовища",
+      "kind": "РМС",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "РМС-02",
+      "title": "Консорціум Моделі середовища",
+      "kind": "РМС",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "РМС-03",
+      "title": "Фінансування Демонстраційної моделі середовища",
+      "kind": "РМС",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "РМС-04",
+      "title": "Громадська організація «Демонстраційна модель середовища»",
+      "kind": "РМС",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "РМС-05",
+      "title": "«Фенікс»",
+      "kind": "РМС",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "РМС-07",
+      "title": "Прогресивність Моделі середовища",
+      "kind": "РМС",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "СМ-001",
+      "title": "Деградація лінійних сіл уздовж транспортних артерій",
+      "kind": "СМ",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "СМ-002",
+      "title": "Київ: фактична конструкція керування та самовідтворення деградації",
+      "kind": "СМ",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "СМ-003",
+      "title": "Структурно-функціональна невідповідність суспільної діяльності та економічних очікувань",
+      "kind": "СМ",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "СМ-004",
+      "title": "Передумови зміни агротехнологічної парадигми",
+      "kind": "СМ",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "СМ-005",
+      "title": "Актуалізація відбудови України на нових принципах",
+      "kind": "СМ",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "СМ-006",
+      "title": "Методологічні обмеження існуючих принципів керування територіальними громадами",
+      "kind": "СМ",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "АМ-001",
+      "title": "ISTOTA — потенційна технологічна основа реалізації персонального самокерованого домену",
+      "kind": "АМ",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "АМ-002",
+      "title": "ХХ Міжнародна конференція УДУНТ як актуалізація залучення наукового середовища до розроблення Демонстраційної моделі середовища",
+      "kind": "АМ",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    },
+    {
+      "id": "АМ-003",
+      "title": "Професійний діалог щодо відбудови тотально зруйнованих територій України",
+      "kind": "АМ",
+      "revision": null,
+      "text_ref": null,
+      "public_url": null
+    }
+  ]
+}
