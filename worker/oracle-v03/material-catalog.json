@@ -1,20 +1,27 @@
 {
   "schema_version": 1,
   "oracle_revision": "0.3",
-  "status": "initial_unverified_catalog",
+  "status": "inventory_mapped_public_links_unverified",
   "source": {
     "commit": "0f01e7c248bdb30af51a1fe2a132d3db5b42df98",
     "path": "worker/oracle-worker.js",
     "registry": "PUBLIC_MATERIAL_TITLES"
   },
-  "note": "Назви та ідентифікатори перенесено з наявного реєстру. null означає відсутність перевірених даних, а не відсутність матеріалу або публічного доступу. Не використовувати null або саму назву як доказ доступу до тексту.",
+  "note": "Адресні відповідності встановлено за інвентаризацією експериментального сховища та заголовками двох вихідних томів Атласу. Редакція вказана лише за назвою файлу, де вона зазначена. Публічні адреси не перевірені. Для Атласу адреса веде до тому; виділення окремої статті потребує перевірки меж у тексті OpenAI. МС-053: завантажена редакція від 03.12.2026 має позначку «Для погодження».",
   "items": [
     {
       "id": "АТ-001",
       "title": "Модель середовища",
       "kind": "АТ",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-VhDrrbGaNoseKnfJEDD1nV",
+        "filename": "Атлас термінів — чистовий — том 1.txt",
+        "scope": "atlas_entry",
+        "entry_id": "АТ-001",
+        "volume": 1
+      },
       "public_url": null
     },
     {
@@ -22,7 +29,14 @@
       "title": "Просторова модель середовища",
       "kind": "АТ",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-VhDrrbGaNoseKnfJEDD1nV",
+        "filename": "Атлас термінів — чистовий — том 1.txt",
+        "scope": "atlas_entry",
+        "entry_id": "АТ-002",
+        "volume": 1
+      },
       "public_url": null
     },
     {
@@ -30,7 +44,14 @@
       "title": "Цифрова копія",
       "kind": "АТ",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-VhDrrbGaNoseKnfJEDD1nV",
+        "filename": "Атлас термінів — чистовий — том 1.txt",
+        "scope": "atlas_entry",
+        "entry_id": "АТ-003",
+        "volume": 1
+      },
       "public_url": null
     },
     {
@@ -38,7 +59,14 @@
       "title": "Проєктна цифрова копія",
       "kind": "АТ",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-VhDrrbGaNoseKnfJEDD1nV",
+        "filename": "Атлас термінів — чистовий — том 1.txt",
+        "scope": "atlas_entry",
+        "entry_id": "АТ-004",
+        "volume": 1
+      },
       "public_url": null
     },
     {
@@ -46,7 +74,14 @@
       "title": "Керуюча цифрова копія",
       "kind": "АТ",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-VhDrrbGaNoseKnfJEDD1nV",
+        "filename": "Атлас термінів — чистовий — том 1.txt",
+        "scope": "atlas_entry",
+        "entry_id": "АТ-005",
+        "volume": 1
+      },
       "public_url": null
     },
     {
@@ -54,7 +89,14 @@
       "title": "Цифровий економічний об’єкт",
       "kind": "АТ",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-VhDrrbGaNoseKnfJEDD1nV",
+        "filename": "Атлас термінів — чистовий — том 1.txt",
+        "scope": "atlas_entry",
+        "entry_id": "АТ-006",
+        "volume": 1
+      },
       "public_url": null
     },
     {
@@ -62,7 +104,14 @@
       "title": "Цифровий інвестиційний об’єкт",
       "kind": "АТ",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-VhDrrbGaNoseKnfJEDD1nV",
+        "filename": "Атлас термінів — чистовий — том 1.txt",
+        "scope": "atlas_entry",
+        "entry_id": "АТ-007",
+        "volume": 1
+      },
       "public_url": null
     },
     {
@@ -70,7 +119,14 @@
       "title": "Пісочниця",
       "kind": "АТ",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-VhDrrbGaNoseKnfJEDD1nV",
+        "filename": "Атлас термінів — чистовий — том 1.txt",
+        "scope": "atlas_entry",
+        "entry_id": "АТ-008",
+        "volume": 1
+      },
       "public_url": null
     },
     {
@@ -78,7 +134,14 @@
       "title": "Композиційна пісочниця",
       "kind": "АТ",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-VhDrrbGaNoseKnfJEDD1nV",
+        "filename": "Атлас термінів — чистовий — том 1.txt",
+        "scope": "atlas_entry",
+        "entry_id": "АТ-009",
+        "volume": 1
+      },
       "public_url": null
     },
     {
@@ -86,7 +149,14 @@
       "title": "Тестовий цифровий об’єкт",
       "kind": "АТ",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-VhDrrbGaNoseKnfJEDD1nV",
+        "filename": "Атлас термінів — чистовий — том 1.txt",
+        "scope": "atlas_entry",
+        "entry_id": "АТ-010",
+        "volume": 1
+      },
       "public_url": null
     },
     {
@@ -94,7 +164,14 @@
       "title": "Керуючі норми",
       "kind": "АТ",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-VhDrrbGaNoseKnfJEDD1nV",
+        "filename": "Атлас термінів — чистовий — том 1.txt",
+        "scope": "atlas_entry",
+        "entry_id": "АТ-011",
+        "volume": 1
+      },
       "public_url": null
     },
     {
@@ -102,7 +179,14 @@
       "title": "Нормативне врядування",
       "kind": "АТ",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-VhDrrbGaNoseKnfJEDD1nV",
+        "filename": "Атлас термінів — чистовий — том 1.txt",
+        "scope": "atlas_entry",
+        "entry_id": "АТ-012",
+        "volume": 1
+      },
       "public_url": null
     },
     {
@@ -110,7 +194,14 @@
       "title": "Кластерна громада",
       "kind": "АТ",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-VhDrrbGaNoseKnfJEDD1nV",
+        "filename": "Атлас термінів — чистовий — том 1.txt",
+        "scope": "atlas_entry",
+        "entry_id": "АТ-013",
+        "volume": 1
+      },
       "public_url": null
     },
     {
@@ -118,7 +209,14 @@
       "title": "Кластер",
       "kind": "АТ",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-VhDrrbGaNoseKnfJEDD1nV",
+        "filename": "Атлас термінів — чистовий — том 1.txt",
+        "scope": "atlas_entry",
+        "entry_id": "АТ-014",
+        "volume": 1
+      },
       "public_url": null
     },
     {
@@ -126,7 +224,14 @@
       "title": "Несуча здатність території",
       "kind": "АТ",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-VhDrrbGaNoseKnfJEDD1nV",
+        "filename": "Атлас термінів — чистовий — том 1.txt",
+        "scope": "atlas_entry",
+        "entry_id": "АТ-015",
+        "volume": 1
+      },
       "public_url": null
     },
     {
@@ -134,7 +239,14 @@
       "title": "Розрахункова самодостатність кластера",
       "kind": "АТ",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-VhDrrbGaNoseKnfJEDD1nV",
+        "filename": "Атлас термінів — чистовий — том 1.txt",
+        "scope": "atlas_entry",
+        "entry_id": "АТ-016",
+        "volume": 1
+      },
       "public_url": null
     },
     {
@@ -142,7 +254,14 @@
       "title": "Спроможність",
       "kind": "АТ",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-VhDrrbGaNoseKnfJEDD1nV",
+        "filename": "Атлас термінів — чистовий — том 1.txt",
+        "scope": "atlas_entry",
+        "entry_id": "АТ-017",
+        "volume": 1
+      },
       "public_url": null
     },
     {
@@ -150,7 +269,14 @@
       "title": "Дефіцит спроможності",
       "kind": "АТ",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-VhDrrbGaNoseKnfJEDD1nV",
+        "filename": "Атлас термінів — чистовий — том 1.txt",
+        "scope": "atlas_entry",
+        "entry_id": "АТ-018",
+        "volume": 1
+      },
       "public_url": null
     },
     {
@@ -158,7 +284,14 @@
       "title": "Запит домену",
       "kind": "АТ",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-VhDrrbGaNoseKnfJEDD1nV",
+        "filename": "Атлас термінів — чистовий — том 1.txt",
+        "scope": "atlas_entry",
+        "entry_id": "АТ-019",
+        "volume": 1
+      },
       "public_url": null
     },
     {
@@ -166,7 +299,14 @@
       "title": "Персональний домен людини",
       "kind": "АТ",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-VhDrrbGaNoseKnfJEDD1nV",
+        "filename": "Атлас термінів — чистовий — том 1.txt",
+        "scope": "atlas_entry",
+        "entry_id": "АТ-020",
+        "volume": 1
+      },
       "public_url": null
     },
     {
@@ -174,7 +314,14 @@
       "title": "Коефіцієнт людської впорядкованості (КЛВ/H)",
       "kind": "АТ",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-VhDrrbGaNoseKnfJEDD1nV",
+        "filename": "Атлас термінів — чистовий — том 1.txt",
+        "scope": "atlas_entry",
+        "entry_id": "АТ-021",
+        "volume": 1
+      },
       "public_url": null
     },
     {
@@ -182,7 +329,14 @@
       "title": "Антропономіка",
       "kind": "АТ",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-VhDrrbGaNoseKnfJEDD1nV",
+        "filename": "Атлас термінів — чистовий — том 1.txt",
+        "scope": "atlas_entry",
+        "entry_id": "АТ-022",
+        "volume": 1
+      },
       "public_url": null
     },
     {
@@ -190,7 +344,14 @@
       "title": "Людський потенціал",
       "kind": "АТ",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-VhDrrbGaNoseKnfJEDD1nV",
+        "filename": "Атлас термінів — чистовий — том 1.txt",
+        "scope": "atlas_entry",
+        "entry_id": "АТ-023",
+        "volume": 1
+      },
       "public_url": null
     },
     {
@@ -198,7 +359,14 @@
       "title": "Антиентропійна поведінка",
       "kind": "АТ",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-VhDrrbGaNoseKnfJEDD1nV",
+        "filename": "Атлас термінів — чистовий — том 1.txt",
+        "scope": "atlas_entry",
+        "entry_id": "АТ-024",
+        "volume": 1
+      },
       "public_url": null
     },
     {
@@ -206,7 +374,14 @@
       "title": "KWATT",
       "kind": "АТ",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-VhDrrbGaNoseKnfJEDD1nV",
+        "filename": "Атлас термінів — чистовий — том 1.txt",
+        "scope": "atlas_entry",
+        "entry_id": "АТ-025",
+        "volume": 1
+      },
       "public_url": null
     },
     {
@@ -214,7 +389,14 @@
       "title": "Редемпція",
       "kind": "АТ",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-VhDrrbGaNoseKnfJEDD1nV",
+        "filename": "Атлас термінів — чистовий — том 1.txt",
+        "scope": "atlas_entry",
+        "entry_id": "АТ-026",
+        "volume": 1
+      },
       "public_url": null
     },
     {
@@ -222,7 +404,14 @@
       "title": "Фізична основа вартості",
       "kind": "АТ",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-VhDrrbGaNoseKnfJEDD1nV",
+        "filename": "Атлас термінів — чистовий — том 1.txt",
+        "scope": "atlas_entry",
+        "entry_id": "АТ-027",
+        "volume": 1
+      },
       "public_url": null
     },
     {
@@ -230,7 +419,14 @@
       "title": "Вартість",
       "kind": "АТ",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-VhDrrbGaNoseKnfJEDD1nV",
+        "filename": "Атлас термінів — чистовий — том 1.txt",
+        "scope": "atlas_entry",
+        "entry_id": "АТ-028",
+        "volume": 1
+      },
       "public_url": null
     },
     {
@@ -238,7 +434,14 @@
       "title": "Економічний стан",
       "kind": "АТ",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-VhDrrbGaNoseKnfJEDD1nV",
+        "filename": "Атлас термінів — чистовий — том 1.txt",
+        "scope": "atlas_entry",
+        "entry_id": "АТ-029",
+        "volume": 1
+      },
       "public_url": null
     },
     {
@@ -246,7 +449,14 @@
       "title": "Економічне право",
       "kind": "АТ",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-VhDrrbGaNoseKnfJEDD1nV",
+        "filename": "Атлас термінів — чистовий — том 1.txt",
+        "scope": "atlas_entry",
+        "entry_id": "АТ-030",
+        "volume": 1
+      },
       "public_url": null
     },
     {
@@ -254,7 +464,14 @@
       "title": "Верифікація",
       "kind": "АТ",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-VhDrrbGaNoseKnfJEDD1nV",
+        "filename": "Атлас термінів — чистовий — том 1.txt",
+        "scope": "atlas_entry",
+        "entry_id": "АТ-034",
+        "volume": 1
+      },
       "public_url": null
     },
     {
@@ -262,7 +479,14 @@
       "title": "Простежуваність",
       "kind": "АТ",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-VhDrrbGaNoseKnfJEDD1nV",
+        "filename": "Атлас термінів — чистовий — том 1.txt",
+        "scope": "atlas_entry",
+        "entry_id": "АТ-035",
+        "volume": 1
+      },
       "public_url": null
     },
     {
@@ -270,7 +494,14 @@
       "title": "Цифровий реєстр середовища",
       "kind": "АТ",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-VhDrrbGaNoseKnfJEDD1nV",
+        "filename": "Атлас термінів — чистовий — том 1.txt",
+        "scope": "atlas_entry",
+        "entry_id": "АТ-036",
+        "volume": 1
+      },
       "public_url": null
     },
     {
@@ -278,7 +509,14 @@
       "title": "Економічна подія",
       "kind": "АТ",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-VhDrrbGaNoseKnfJEDD1nV",
+        "filename": "Атлас термінів — чистовий — том 1.txt",
+        "scope": "atlas_entry",
+        "entry_id": "АТ-037",
+        "volume": 1
+      },
       "public_url": null
     },
     {
@@ -286,7 +524,14 @@
       "title": "Економічний результат",
       "kind": "АТ",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-VhDrrbGaNoseKnfJEDD1nV",
+        "filename": "Атлас термінів — чистовий — том 1.txt",
+        "scope": "atlas_entry",
+        "entry_id": "АТ-038",
+        "volume": 1
+      },
       "public_url": null
     },
     {
@@ -294,7 +539,14 @@
       "title": "Економічний процес",
       "kind": "АТ",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-VhDrrbGaNoseKnfJEDD1nV",
+        "filename": "Атлас термінів — чистовий — том 1.txt",
+        "scope": "atlas_entry",
+        "entry_id": "АТ-039",
+        "volume": 1
+      },
       "public_url": null
     },
     {
@@ -302,7 +554,14 @@
       "title": "Зобов’язання",
       "kind": "АТ",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-VhDrrbGaNoseKnfJEDD1nV",
+        "filename": "Атлас термінів — чистовий — том 1.txt",
+        "scope": "atlas_entry",
+        "entry_id": "АТ-040",
+        "volume": 1
+      },
       "public_url": null
     },
     {
@@ -310,7 +569,14 @@
       "title": "Походження економічного результату",
       "kind": "АТ",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-VhDrrbGaNoseKnfJEDD1nV",
+        "filename": "Атлас термінів — чистовий — том 1.txt",
+        "scope": "atlas_entry",
+        "entry_id": "АТ-045",
+        "volume": 1
+      },
       "public_url": null
     },
     {
@@ -318,7 +584,14 @@
       "title": "Економічна кваліфікація",
       "kind": "АТ",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-VhDrrbGaNoseKnfJEDD1nV",
+        "filename": "Атлас термінів — чистовий — том 1.txt",
+        "scope": "atlas_entry",
+        "entry_id": "АТ-046",
+        "volume": 1
+      },
       "public_url": null
     },
     {
@@ -326,7 +599,14 @@
       "title": "Економічний перехід",
       "kind": "АТ",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-VhDrrbGaNoseKnfJEDD1nV",
+        "filename": "Атлас термінів — чистовий — том 1.txt",
+        "scope": "atlas_entry",
+        "entry_id": "АТ-047",
+        "volume": 1
+      },
       "public_url": null
     },
     {
@@ -334,7 +614,14 @@
       "title": "Економічна операція",
       "kind": "АТ",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-JWL3hiDBTb9Z1m8SG7qkZf",
+        "filename": "Атлас термінів — чистовий — том 2.txt",
+        "scope": "atlas_entry",
+        "entry_id": "АТ-048",
+        "volume": 2
+      },
       "public_url": null
     },
     {
@@ -342,7 +629,14 @@
       "title": "Транзакція",
       "kind": "АТ",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-JWL3hiDBTb9Z1m8SG7qkZf",
+        "filename": "Атлас термінів — чистовий — том 2.txt",
+        "scope": "atlas_entry",
+        "entry_id": "АТ-049",
+        "volume": 2
+      },
       "public_url": null
     },
     {
@@ -350,7 +644,14 @@
       "title": "Цифровий актив",
       "kind": "АТ",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-JWL3hiDBTb9Z1m8SG7qkZf",
+        "filename": "Атлас термінів — чистовий — том 2.txt",
+        "scope": "atlas_entry",
+        "entry_id": "АТ-050",
+        "volume": 2
+      },
       "public_url": null
     },
     {
@@ -358,7 +659,14 @@
       "title": "Смартконтракт",
       "kind": "АТ",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-JWL3hiDBTb9Z1m8SG7qkZf",
+        "filename": "Атлас термінів — чистовий — том 2.txt",
+        "scope": "atlas_entry",
+        "entry_id": "АТ-051",
+        "volume": 2
+      },
       "public_url": null
     },
     {
@@ -366,7 +674,14 @@
       "title": "Блокчейн",
       "kind": "АТ",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-JWL3hiDBTb9Z1m8SG7qkZf",
+        "filename": "Атлас термінів — чистовий — том 2.txt",
+        "scope": "atlas_entry",
+        "entry_id": "АТ-052",
+        "volume": 2
+      },
       "public_url": null
     },
     {
@@ -374,7 +689,14 @@
       "title": "Розподілений реєстр",
       "kind": "АТ",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-JWL3hiDBTb9Z1m8SG7qkZf",
+        "filename": "Атлас термінів — чистовий — том 2.txt",
+        "scope": "atlas_entry",
+        "entry_id": "АТ-053",
+        "volume": 2
+      },
       "public_url": null
     },
     {
@@ -382,7 +704,14 @@
       "title": "Консенсус",
       "kind": "АТ",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-JWL3hiDBTb9Z1m8SG7qkZf",
+        "filename": "Атлас термінів — чистовий — том 2.txt",
+        "scope": "atlas_entry",
+        "entry_id": "АТ-054",
+        "volume": 2
+      },
       "public_url": null
     },
     {
@@ -390,7 +719,14 @@
       "title": "Кластерний реєстр",
       "kind": "АТ",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-JWL3hiDBTb9Z1m8SG7qkZf",
+        "filename": "Атлас термінів — чистовий — том 2.txt",
+        "scope": "atlas_entry",
+        "entry_id": "АТ-055",
+        "volume": 2
+      },
       "public_url": null
     },
     {
@@ -398,7 +734,14 @@
       "title": "Датацентр кластера",
       "kind": "АТ",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-JWL3hiDBTb9Z1m8SG7qkZf",
+        "filename": "Атлас термінів — чистовий — том 2.txt",
+        "scope": "atlas_entry",
+        "entry_id": "АТ-056",
+        "volume": 2
+      },
       "public_url": null
     },
     {
@@ -406,7 +749,14 @@
       "title": "Міжкластерна подія",
       "kind": "АТ",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-JWL3hiDBTb9Z1m8SG7qkZf",
+        "filename": "Атлас термінів — чистовий — том 2.txt",
+        "scope": "atlas_entry",
+        "entry_id": "АТ-057",
+        "volume": 2
+      },
       "public_url": null
     },
     {
@@ -414,7 +764,14 @@
       "title": "Спільний ідентифікатор",
       "kind": "АТ",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-JWL3hiDBTb9Z1m8SG7qkZf",
+        "filename": "Атлас термінів — чистовий — том 2.txt",
+        "scope": "atlas_entry",
+        "entry_id": "АТ-058",
+        "volume": 2
+      },
       "public_url": null
     },
     {
@@ -422,7 +779,14 @@
       "title": "Ідентифікація",
       "kind": "АТ",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-JWL3hiDBTb9Z1m8SG7qkZf",
+        "filename": "Атлас термінів — чистовий — том 2.txt",
+        "scope": "atlas_entry",
+        "entry_id": "АТ-059",
+        "volume": 2
+      },
       "public_url": null
     },
     {
@@ -430,7 +794,14 @@
       "title": "Автентифікація",
       "kind": "АТ",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-JWL3hiDBTb9Z1m8SG7qkZf",
+        "filename": "Атлас термінів — чистовий — том 2.txt",
+        "scope": "atlas_entry",
+        "entry_id": "АТ-060",
+        "volume": 2
+      },
       "public_url": null
     },
     {
@@ -438,7 +809,14 @@
       "title": "Авторизація",
       "kind": "АТ",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-JWL3hiDBTb9Z1m8SG7qkZf",
+        "filename": "Атлас термінів — чистовий — том 2.txt",
+        "scope": "atlas_entry",
+        "entry_id": "АТ-061",
+        "volume": 2
+      },
       "public_url": null
     },
     {
@@ -446,7 +824,14 @@
       "title": "Цифровий підпис",
       "kind": "АТ",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-JWL3hiDBTb9Z1m8SG7qkZf",
+        "filename": "Атлас термінів — чистовий — том 2.txt",
+        "scope": "atlas_entry",
+        "entry_id": "АТ-062",
+        "volume": 2
+      },
       "public_url": null
     },
     {
@@ -454,7 +839,14 @@
       "title": "Цілісна Модель середовища",
       "kind": "АТ",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-JWL3hiDBTb9Z1m8SG7qkZf",
+        "filename": "Атлас термінів — чистовий — том 2.txt",
+        "scope": "atlas_entry",
+        "entry_id": "АТ-130",
+        "volume": 2
+      },
       "public_url": null
     },
     {
@@ -462,7 +854,14 @@
       "title": "Демонстраційна модель середовища",
       "kind": "АТ",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-JWL3hiDBTb9Z1m8SG7qkZf",
+        "filename": "Атлас термінів — чистовий — том 2.txt",
+        "scope": "atlas_entry",
+        "entry_id": "АТ-131",
+        "volume": 2
+      },
       "public_url": null
     },
     {
@@ -470,7 +869,14 @@
       "title": "Екологічний каркас",
       "kind": "АТ",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-JWL3hiDBTb9Z1m8SG7qkZf",
+        "filename": "Атлас термінів — чистовий — том 2.txt",
+        "scope": "atlas_entry",
+        "entry_id": "АТ-132",
+        "volume": 2
+      },
       "public_url": null
     },
     {
@@ -478,7 +884,14 @@
       "title": "Лінійний інфраструктурний каркас",
       "kind": "АТ",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-JWL3hiDBTb9Z1m8SG7qkZf",
+        "filename": "Атлас термінів — чистовий — том 2.txt",
+        "scope": "atlas_entry",
+        "entry_id": "АТ-135",
+        "volume": 2
+      },
       "public_url": null
     },
     {
@@ -486,7 +899,14 @@
       "title": "Біотехнологічний комплекс",
       "kind": "АТ",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-JWL3hiDBTb9Z1m8SG7qkZf",
+        "filename": "Атлас термінів — чистовий — том 2.txt",
+        "scope": "atlas_entry",
+        "entry_id": "АТ-137",
+        "volume": 2
+      },
       "public_url": null
     },
     {
@@ -494,7 +914,14 @@
       "title": "Функціональна спільнота",
       "kind": "АТ",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-JWL3hiDBTb9Z1m8SG7qkZf",
+        "filename": "Атлас термінів — чистовий — том 2.txt",
+        "scope": "atlas_entry",
+        "entry_id": "АТ-142",
+        "volume": 2
+      },
       "public_url": null
     },
     {
@@ -502,7 +929,14 @@
       "title": "Приватний економічний контур домену",
       "kind": "АТ",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-JWL3hiDBTb9Z1m8SG7qkZf",
+        "filename": "Атлас термінів — чистовий — том 2.txt",
+        "scope": "atlas_entry",
+        "entry_id": "АТ-145",
+        "volume": 2
+      },
       "public_url": null
     },
     {
@@ -510,7 +944,14 @@
       "title": "Суспільний економічний об’єкт",
       "kind": "АТ",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-JWL3hiDBTb9Z1m8SG7qkZf",
+        "filename": "Атлас термінів — чистовий — том 2.txt",
+        "scope": "atlas_entry",
+        "entry_id": "АТ-146",
+        "volume": 2
+      },
       "public_url": null
     },
     {
@@ -518,7 +959,14 @@
       "title": "Гарантовані майбутні потреби",
       "kind": "АТ",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-JWL3hiDBTb9Z1m8SG7qkZf",
+        "filename": "Атлас термінів — чистовий — том 2.txt",
+        "scope": "atlas_entry",
+        "entry_id": "АТ-160",
+        "volume": 2
+      },
       "public_url": null
     },
     {
@@ -526,7 +974,14 @@
       "title": "Фрактальна економіка",
       "kind": "АТ",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-JWL3hiDBTb9Z1m8SG7qkZf",
+        "filename": "Атлас термінів — чистовий — том 2.txt",
+        "scope": "atlas_entry",
+        "entry_id": "АТ-162",
+        "volume": 2
+      },
       "public_url": null
     },
     {
@@ -534,7 +989,14 @@
       "title": "Економіка капіталу",
       "kind": "АТ",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-JWL3hiDBTb9Z1m8SG7qkZf",
+        "filename": "Атлас термінів — чистовий — том 2.txt",
+        "scope": "atlas_entry",
+        "entry_id": "АТ-163",
+        "volume": 2
+      },
       "public_url": null
     },
     {
@@ -542,7 +1004,14 @@
       "title": "Стандарти сумісності Нової композиції технологій",
       "kind": "АТ",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-JWL3hiDBTb9Z1m8SG7qkZf",
+        "filename": "Атлас термінів — чистовий — том 2.txt",
+        "scope": "atlas_entry",
+        "entry_id": "АТ-167",
+        "volume": 2
+      },
       "public_url": null
     },
     {
@@ -550,7 +1019,14 @@
       "title": "Нова композиція технологій",
       "kind": "АТ",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-JWL3hiDBTb9Z1m8SG7qkZf",
+        "filename": "Атлас термінів — чистовий — том 2.txt",
+        "scope": "atlas_entry",
+        "entry_id": "АТ-168",
+        "volume": 2
+      },
       "public_url": null
     },
     {
@@ -558,7 +1034,14 @@
       "title": "Пуповина",
       "kind": "АТ",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-JWL3hiDBTb9Z1m8SG7qkZf",
+        "filename": "Атлас термінів — чистовий — том 2.txt",
+        "scope": "atlas_entry",
+        "entry_id": "АТ-169",
+        "volume": 2
+      },
       "public_url": null
     },
     {
@@ -566,7 +1049,14 @@
       "title": "Фенікс",
       "kind": "АТ",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-JWL3hiDBTb9Z1m8SG7qkZf",
+        "filename": "Атлас термінів — чистовий — том 2.txt",
+        "scope": "atlas_entry",
+        "entry_id": "АТ-170",
+        "volume": 2
+      },
       "public_url": null
     },
     {
@@ -574,7 +1064,14 @@
       "title": "Синтетична екосистема",
       "kind": "АТ",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-JWL3hiDBTb9Z1m8SG7qkZf",
+        "filename": "Атлас термінів — чистовий — том 2.txt",
+        "scope": "atlas_entry",
+        "entry_id": "АТ-174",
+        "volume": 2
+      },
       "public_url": null
     },
     {
@@ -582,7 +1079,14 @@
       "title": "Натуральна екосистема",
       "kind": "АТ",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-JWL3hiDBTb9Z1m8SG7qkZf",
+        "filename": "Атлас термінів — чистовий — том 2.txt",
+        "scope": "atlas_entry",
+        "entry_id": "АТ-175",
+        "volume": 2
+      },
       "public_url": null
     },
     {
@@ -590,7 +1094,14 @@
       "title": "Антропогенне середовище",
       "kind": "АТ",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-JWL3hiDBTb9Z1m8SG7qkZf",
+        "filename": "Атлас термінів — чистовий — том 2.txt",
+        "scope": "atlas_entry",
+        "entry_id": "АТ-176",
+        "volume": 2
+      },
       "public_url": null
     },
     {
@@ -598,7 +1109,14 @@
       "title": "Техногенне середовище",
       "kind": "АТ",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-JWL3hiDBTb9Z1m8SG7qkZf",
+        "filename": "Атлас термінів — чистовий — том 2.txt",
+        "scope": "atlas_entry",
+        "entry_id": "АТ-177",
+        "volume": 2
+      },
       "public_url": null
     },
     {
@@ -606,7 +1124,14 @@
       "title": "Урбанізована територія",
       "kind": "АТ",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-JWL3hiDBTb9Z1m8SG7qkZf",
+        "filename": "Атлас термінів — чистовий — том 2.txt",
+        "scope": "atlas_entry",
+        "entry_id": "АТ-178",
+        "volume": 2
+      },
       "public_url": null
     },
     {
@@ -614,7 +1139,14 @@
       "title": "Зона антропогенного впливу",
       "kind": "АТ",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-JWL3hiDBTb9Z1m8SG7qkZf",
+        "filename": "Атлас термінів — чистовий — том 2.txt",
+        "scope": "atlas_entry",
+        "entry_id": "АТ-179",
+        "volume": 2
+      },
       "public_url": null
     },
     {
@@ -622,7 +1154,14 @@
       "title": "Екологічний слід",
       "kind": "АТ",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-JWL3hiDBTb9Z1m8SG7qkZf",
+        "filename": "Атлас термінів — чистовий — том 2.txt",
+        "scope": "atlas_entry",
+        "entry_id": "АТ-180",
+        "volume": 2
+      },
       "public_url": null
     },
     {
@@ -630,7 +1169,14 @@
       "title": "Стаціонарне мультикультурне поле",
       "kind": "АТ",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-JWL3hiDBTb9Z1m8SG7qkZf",
+        "filename": "Атлас термінів — чистовий — том 2.txt",
+        "scope": "atlas_entry",
+        "entry_id": "АТ-181",
+        "volume": 2
+      },
       "public_url": null
     },
     {
@@ -638,7 +1184,14 @@
       "title": "Містобудівний екструдер",
       "kind": "АТ",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-JWL3hiDBTb9Z1m8SG7qkZf",
+        "filename": "Атлас термінів — чистовий — том 2.txt",
+        "scope": "atlas_entry",
+        "entry_id": "АТ-182",
+        "volume": 2
+      },
       "public_url": null
     },
     {
@@ -646,7 +1199,14 @@
       "title": "Прямий економічний облік",
       "kind": "АТ",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-JWL3hiDBTb9Z1m8SG7qkZf",
+        "filename": "Атлас термінів — чистовий — том 2.txt",
+        "scope": "atlas_entry",
+        "entry_id": "АТ-183",
+        "volume": 2
+      },
       "public_url": null
     },
     {
@@ -654,7 +1214,14 @@
       "title": "Виробничий ланцюг",
       "kind": "АТ",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-JWL3hiDBTb9Z1m8SG7qkZf",
+        "filename": "Атлас термінів — чистовий — том 2.txt",
+        "scope": "atlas_entry",
+        "entry_id": "АТ-184",
+        "volume": 2
+      },
       "public_url": null
     },
     {
@@ -662,7 +1229,14 @@
       "title": "Ланцюг вартості",
       "kind": "АТ",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-JWL3hiDBTb9Z1m8SG7qkZf",
+        "filename": "Атлас термінів — чистовий — том 2.txt",
+        "scope": "atlas_entry",
+        "entry_id": "АТ-185",
+        "volume": 2
+      },
       "public_url": null
     },
     {
@@ -670,7 +1244,12 @@
       "title": "Передмова. Про характер демонстраційного проєкту",
       "kind": "МС",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-429EA3TXHzjwyPG3wMAoDj",
+        "filename": "МС-001 — «Передмова. Про характер демонстраційного проєкту».docx",
+        "scope": "file"
+      },
       "public_url": null
     },
     {
@@ -678,7 +1257,12 @@
       "title": "Основні терміни та поняття концепції «Модель середовища»",
       "kind": "МС",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-BPKLj9DM79bc5tXLCcH7u7",
+        "filename": "МС-002 — «Основні терміни та поняття концепції «Модель середовища»».docx",
+        "scope": "file"
+      },
       "public_url": null
     },
     {
@@ -686,7 +1270,12 @@
       "title": "Стратегія потребує попередньо визначеної моделі",
       "kind": "МС",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-SQGr9EEsE2XQYUHT6H6o96",
+        "filename": "МС-003 — «Стратегія потребує попередньо визначеної моделі».docx",
+        "scope": "file"
+      },
       "public_url": null
     },
     {
@@ -694,7 +1283,12 @@
       "title": "Що таке Модель середовища",
       "kind": "МС",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-MBpPho9pDeHL6sjcfg5Tzd",
+        "filename": "МС-004 — «Що таке Модель середовища».docx",
+        "scope": "file"
+      },
       "public_url": null
     },
     {
@@ -702,7 +1296,12 @@
       "title": "Модель середовища як предмет і проєктна дисципліна",
       "kind": "МС",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-J9PeQzcjnSaxHk66r5gu6A",
+        "filename": "МС-005 — «Модель середовища як предмет і проєктна дисципліна».docx",
+        "scope": "file"
+      },
       "public_url": null
     },
     {
@@ -710,7 +1309,12 @@
       "title": "Здорове середовище — здорова людина — здорове суспільство — продуктивне життя",
       "kind": "МС",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-E94jCPbGeHohRePhybaDaH",
+        "filename": "МС-006 — «Здорове середовище — здорова людина — здорове суспільство — продуктивне життя».docx",
+        "scope": "file"
+      },
       "public_url": null
     },
     {
@@ -718,7 +1322,12 @@
       "title": "Людський потенціал як первинний критерій якості середовища",
       "kind": "МС",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-HnFLxUbRwQnSuQUQLy2bpo",
+        "filename": "МС-007 — «Людський потенціал як первинний критерій якості середовища».docx",
+        "scope": "file"
+      },
       "public_url": null
     },
     {
@@ -726,7 +1335,12 @@
       "title": "Передпроєктні пропозиції",
       "kind": "МС",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-8m1Ym5M8dHtFoEtrgshEBx",
+        "filename": "МС-008 — «Передпроєктні пропозиції».docx",
+        "scope": "file"
+      },
       "public_url": null
     },
     {
@@ -734,7 +1348,12 @@
       "title": "Єдине авторство архітектури загальної моделі",
       "kind": "МС",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-H67A8aNQrm2bDf2okBDRcM",
+        "filename": "МС-009 — «Єдине авторство архітектури загальної моделі».docx",
+        "scope": "file"
+      },
       "public_url": null
     },
     {
@@ -742,7 +1361,12 @@
       "title": "Стратегія впливу vs комплексна стратегія",
       "kind": "МС",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-FHSeLE7HX7HJRb9acpGxez",
+        "filename": "МС-010 — «Стратегія впливу vs комплексна стратегія».docx",
+        "scope": "file"
+      },
       "public_url": null
     },
     {
@@ -750,7 +1374,12 @@
       "title": "Рафінована модель середовища",
       "kind": "МС",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-Q3BwaNEkXmC6mbzqngeRns",
+        "filename": "МС-011 — «Рафінована модель середовища».docx",
+        "scope": "file"
+      },
       "public_url": null
     },
     {
@@ -758,7 +1387,12 @@
       "title": "Реальна територія як просторова основа",
       "kind": "МС",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-NyupjPhZZLJoPXwhBg2YMh",
+        "filename": "МС-012 — «Реальна територія як просторова основа».docx",
+        "scope": "file"
+      },
       "public_url": null
     },
     {
@@ -766,7 +1400,12 @@
       "title": "Мультифункціональність об’єктів як принцип організації середовища",
       "kind": "МС",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-PWjidrz7D6tGdXQjm3NDap",
+        "filename": "МС-013 — «Мультифункціональність об’єктів як принцип організації середовища».docx",
+        "scope": "file"
+      },
       "public_url": null
     },
     {
@@ -774,7 +1413,12 @@
       "title": "Нова композиція існуючих технологій",
       "kind": "МС",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-TUvq2ewVGABu5W7dWnS9V5",
+        "filename": "МС-014 — «Нова композиція існуючих технологій».docx",
+        "scope": "file"
+      },
       "public_url": null
     },
     {
@@ -782,7 +1426,12 @@
       "title": "Доказовість і валідація проєктних тверджень",
       "kind": "МС",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-Ny2ndmkVrMPySVWEU7gRzq",
+        "filename": "МС-015 — «Доказовість і валідація проєктних тверджень».docx",
+        "scope": "file"
+      },
       "public_url": null
     },
     {
@@ -790,7 +1439,12 @@
       "title": "Модель у часі: сценарії, етапність і перехід до перетворення існуючого середовища",
       "kind": "МС",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-2zW26zWFrQJgDFzHMZcZYn",
+        "filename": "МС-016 — «Модель у часі_ сценарії, етапність і перехід до перетворення існуючого середовища».docx",
+        "scope": "file"
+      },
       "public_url": null
     },
     {
@@ -798,7 +1452,12 @@
       "title": "Природні умови як фундаментальна данність",
       "kind": "МС",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-1m9RKvdWMSeqq1AHwCQzwj",
+        "filename": "МС-017 — «Природні умови як фундаментальна данність».docx",
+        "scope": "file"
+      },
       "public_url": null
     },
     {
@@ -806,7 +1465,12 @@
       "title": "Нативні екосистеми",
       "kind": "МС",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-2y112stbiAYkq6Vu5BgbGa",
+        "filename": "МС-018 — «Нативні екосистеми».docx",
+        "scope": "file"
+      },
       "public_url": null
     },
     {
@@ -814,7 +1478,12 @@
       "title": "Первинне функціональне зонування території: екологічний каркас і зона антропогенного впливу",
       "kind": "МС",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-AuHkpUJxqjzhG2EwjXVYoa",
+        "filename": "МС-019 — «Первинне функціональне зонування території_ екологічний каркас і зона антропогенного впливу».docx",
+        "scope": "file"
+      },
       "public_url": null
     },
     {
@@ -822,7 +1491,12 @@
       "title": "Природна і синтетична екосистеми",
       "kind": "МС",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-CtzRB4MJDkswNdhzBxUn9o",
+        "filename": "МС-020 — «Природна і синтетична екосистеми».docx",
+        "scope": "file"
+      },
       "public_url": null
     },
     {
@@ -830,7 +1504,12 @@
       "title": "Чому антропогенне середовище розглядається як урбанізована територія",
       "kind": "МС",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-CfG9LKsvxEcF4GUAwKKt2H",
+        "filename": "МС-021 — «Чому антропогенне середовище розглядається як урбанізована територія».docx",
+        "scope": "file"
+      },
       "public_url": null
     },
     {
@@ -838,7 +1517,12 @@
       "title": "Екологічний каркас",
       "kind": "МС",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-ECFEDB7USaeyHMNnatHiaF",
+        "filename": "МС-022 — «Екологічний каркас».docx",
+        "scope": "file"
+      },
       "public_url": null
     },
     {
@@ -846,7 +1530,12 @@
       "title": "Водна архітектура території: водний баланс, водообмін і регулювання водних систем",
       "kind": "МС",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-HJoDKiMpNAKkN1qv6WaoaF",
+        "filename": "МС-023 — «Водна архітектура території_ водний баланс, водообмін і регулювання водних систем».docx",
+        "scope": "file"
+      },
       "public_url": null
     },
     {
@@ -854,7 +1543,12 @@
       "title": "Несуча здатність території",
       "kind": "МС",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-1PGtAowTDLRxKhNQsJckMV",
+        "filename": "МС-024 — «Несуча здатність території».docx",
+        "scope": "file"
+      },
       "public_url": null
     },
     {
@@ -862,7 +1556,12 @@
       "title": "Енергетична самодостатність території",
       "kind": "МС",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-BiM6ZEsD31ds2iju9Q692b",
+        "filename": "МС-025 — «Енергетична самодостатність території».docx",
+        "scope": "file"
+      },
       "public_url": null
     },
     {
@@ -870,7 +1569,12 @@
       "title": "Енергетична архітектура території",
       "kind": "МС",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-EkcE6rvP39cmJUDQFjRyDJ",
+        "filename": "МС-026 — «Енергетична архітектура території».docx",
+        "scope": "file"
+      },
       "public_url": null
     },
     {
@@ -878,7 +1582,12 @@
       "title": "Інфраструктурний поліфункціональний комплекс",
       "kind": "МС",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-2iAgXBy9kK9zfAnGq78bcF",
+        "filename": "МС-027 — «Інфраструктурний поліфункціональний комплекс».docx",
+        "scope": "file"
+      },
       "public_url": null
     },
     {
@@ -886,7 +1595,12 @@
       "title": "Лінійний інфраструктурний каркас і зв’язність території",
       "kind": "МС",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-KCrhKXjwJ4hNwFa4hxGH7M",
+        "filename": "МС-028 — «Лінійний інфраструктурний каркас і зв’язність території».docx",
+        "scope": "file"
+      },
       "public_url": null
     },
     {
@@ -894,7 +1608,12 @@
       "title": "Транспортна система",
       "kind": "МС",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-85XS1ienEAFPdnWB3K2UUr",
+        "filename": "МС-029 — «Транспортна система».docx",
+        "scope": "file"
+      },
       "public_url": null
     },
     {
@@ -902,7 +1621,12 @@
       "title": "Система розселення",
       "kind": "МС",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-AH8fnc97mjBR9cvrTTv6AT",
+        "filename": "МС-030 — «Система розселення».docx",
+        "scope": "file"
+      },
       "public_url": null
     },
     {
@@ -910,7 +1634,12 @@
       "title": "Будівельна типологія Моделі середовища",
       "kind": "МС",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-P4iUtE9TP7zQ419y9BJzvP",
+        "filename": "МС-031 — «Будівельна типологія Моделі середовища».docx",
+        "scope": "file"
+      },
       "public_url": null
     },
     {
@@ -918,7 +1647,12 @@
       "title": "Технології будівництва об’єктів Моделі середовища",
       "kind": "МС",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-BUWeGw46S2B1NykWnhRwFY",
+        "filename": "МС-032 — «Технології будівництва об’єктів Моделі середовища».docx",
+        "scope": "file"
+      },
       "public_url": null
     },
     {
@@ -926,7 +1660,12 @@
       "title": "Стаціонарне поле: принципи, роботизація та відновлення родючості ґрунтів",
       "kind": "МС",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-LhwLk5E7GsULjfdcDWiLcw",
+        "filename": "МС-033 — «Стаціонарне поле_ принципи, роботизація та відновлення родючості ґрунтів».docx",
+        "scope": "file"
+      },
       "public_url": null
     },
     {
@@ -934,7 +1673,12 @@
       "title": "Біотехнологічний комплекс",
       "kind": "МС",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-JXbpJ3Nci7aUwR3nqc7jqi",
+        "filename": "МС-034 — «Біотехнологічний комплекс».docx",
+        "scope": "file"
+      },
       "public_url": null
     },
     {
@@ -942,7 +1686,12 @@
       "title": "Агровиробнича система повного циклу",
       "kind": "МС",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-XMGNPZUw95C7XEVFDJgEPb",
+        "filename": "МС-035 — «Агровиробнича система повного циклу».docx",
+        "scope": "file"
+      },
       "public_url": null
     },
     {
@@ -950,7 +1699,12 @@
       "title": "Ресурсний баланс і замкнені цикли речовин",
       "kind": "МС",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-9yUF2kNGDcEwUT5dYwWu1d",
+        "filename": "МС-036 — «Ресурсний баланс і замкнені цикли речовин».docx",
+        "scope": "file"
+      },
       "public_url": null
     },
     {
@@ -958,7 +1712,12 @@
       "title": "Виявлення кластера, визначення його населення та формування кластерної громади",
       "kind": "МС",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-578FbPocrbutyeMyiugJy2",
+        "filename": "МС-037 — «Виявлення кластера, визначення його населення та формування кластерної громади».docx",
+        "scope": "file"
+      },
       "public_url": null
     },
     {
@@ -966,7 +1725,12 @@
       "title": "Оцифровуваність об’єктів синтетичної екосистеми та створення їхніх цифрових копій",
       "kind": "МС",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-TuNDsj1vP16TEzGasAwJZk",
+        "filename": "МС-038 — «Оцифровуваність об’єктів синтетичної екосистеми та створення їхніх цифрових копій».docx",
+        "scope": "file"
+      },
       "public_url": null
     },
     {
@@ -974,7 +1738,12 @@
       "title": "Цифровий реєстр середовища: дані, події, походження та верифікація",
       "kind": "МС",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-16DuMZ5757JKmbsHaLdX87",
+        "filename": "МС-039 — «Цифровий реєстр середовища_ дані, події, походження та верифікація».docx",
+        "scope": "file"
+      },
       "public_url": null
     },
     {
@@ -982,7 +1751,12 @@
       "title": "Соціальна типологія Моделі середовища",
       "kind": "МС",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-L9EQ9MsPZMPcgJzfAaJJ8H",
+        "filename": "МС-040 — «Соціальна типологія Моделі середовища».docx",
+        "scope": "file"
+      },
       "public_url": null
     },
     {
@@ -990,7 +1764,12 @@
       "title": "Адміністративна й інституційна архітектура",
       "kind": "МС",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-7KJDyJ6abMbWBMi879AoHL",
+        "filename": "МС-041 — «Адміністративна й інституційна архітектура».docx",
+        "scope": "file"
+      },
       "public_url": null
     },
     {
@@ -998,7 +1777,12 @@
       "title": "Стійкість, відмовостійкість і регенеративність мережі кластерів",
       "kind": "МС",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-5JXykjowRc4oat7j6kP14w",
+        "filename": "МС-042 — «Стійкість, відмовостійкість і регенеративність мережі кластерів».docx",
+        "scope": "file"
+      },
       "public_url": null
     },
     {
@@ -1006,7 +1790,12 @@
       "title": "Антропономіка",
       "kind": "МС",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-X2ieE5hX8dkwmMJd7uozpz",
+        "filename": "МС-043 — «Антропономіка».docx",
+        "scope": "file"
+      },
       "public_url": null
     },
     {
@@ -1014,7 +1803,12 @@
       "title": "Система цифрових копій як основа майбутньої економіки",
       "kind": "МС",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-7NMsEsVRn3JTF3LnGu66SZ",
+        "filename": "МС-044 — «Система цифрових копій як основа майбутньої економіки».docx",
+        "scope": "file"
+      },
       "public_url": null
     },
     {
@@ -1022,7 +1816,12 @@
       "title": "Облік матеріальних, енергетичних і фінансових потоків",
       "kind": "МС",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-AXquikNmpXuMZEbNHsPHQE",
+        "filename": "МС-045 — «Облік матеріальних, енергетичних і фінансових потоків».docx",
+        "scope": "file"
+      },
       "public_url": null
     },
     {
@@ -1030,7 +1829,12 @@
       "title": "Фізична основа вартості в Моделі середовища",
       "kind": "МС",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-F11jmCva32Sb4U34GRd3Lb",
+        "filename": "МС-046 — «Фізична основа вартості в Моделі середовища».docx",
+        "scope": "file"
+      },
       "public_url": null
     },
     {
@@ -1038,7 +1842,12 @@
       "title": "KWATT як інтегральна одиниця представлення економічного стану",
       "kind": "МС",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-FkpvLPRKEkQwr3Y83h7ny2",
+        "filename": "МС-047 — «KWATT як інтегральна одиниця представлення економічного стану».docx",
+        "scope": "file"
+      },
       "public_url": null
     },
     {
@@ -1046,7 +1855,12 @@
       "title": "Блокчейн, смартконтракти та цифрові активи",
       "kind": "МС",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-Y4cUgG1enG8Z87FjBE3DVU",
+        "filename": "МС-048 — «Блокчейн, смартконтракти та цифрові активи».docx",
+        "scope": "file"
+      },
       "public_url": null
     },
     {
@@ -1054,7 +1868,12 @@
       "title": "Цифрове представлення продукції: походження, перетворення та економічні стани",
       "kind": "МС",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-VcWuEY21ByFqvymBwKbbTq",
+        "filename": "МС-049 — «Цифрове представлення продукції_ походження, перетворення та економічні стани».docx",
+        "scope": "file"
+      },
       "public_url": null
     },
     {
@@ -1062,7 +1881,12 @@
       "title": "Цифрове управління виробничими ланцюгами",
       "kind": "МС",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-CRGPdW4cX9tDFWYGpxEadd",
+        "filename": "МС-050 — «Цифрове управління виробничими ланцюгами».docx",
+        "scope": "file"
+      },
       "public_url": null
     },
     {
@@ -1070,7 +1894,12 @@
       "title": "Проєкт «Фенікс»",
       "kind": "МС",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-R7EycKpxxW6Ha3yp51WjBp",
+        "filename": "МС-051 — «Проєкт «Фенікс»».docx",
+        "scope": "file"
+      },
       "public_url": null
     },
     {
@@ -1078,15 +1907,25 @@
       "title": "Відновлення України після війни: масштаб, міжнародна рамка та відповідність Просторової моделі середовища",
       "kind": "МС",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-YDKh5EsnpynTzNUoto3hg7",
+        "filename": "МС-052 — «Відновлення України після війни_ масштаб, міжнародна рамка та відповідність Просторової моделі середовища».docx",
+        "scope": "file"
+      },
       "public_url": null
     },
     {
       "id": "МС-053",
       "title": "Екосистема розвитку Моделі середовища",
       "kind": "МС",
-      "revision": null,
-      "text_ref": null,
+      "revision": "03.12.2026",
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-5BA5osHs5i84v1wtHZiur4",
+        "filename": "МС-053_Екосистема_розвитку_Моделі_середовища_03.12.2026.docx",
+        "scope": "file"
+      },
       "public_url": null
     },
     {
@@ -1094,7 +1933,12 @@
       "title": "Цілісна Модель середовища",
       "kind": "МС",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-YBiZkH4MvUjj229C5GFjzr",
+        "filename": "МС-054 — «Цілісна Модель середовища».docx",
+        "scope": "file"
+      },
       "public_url": null
     },
     {
@@ -1102,7 +1946,12 @@
       "title": "Модель середовища як спільний предмет для галузей",
       "kind": "МС",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-HUXDJsY6jtpHEUgUW4UaxJ",
+        "filename": "МС-055 — «Модель середовища як спільний предмет для галузей».docx",
+        "scope": "file"
+      },
       "public_url": null
     },
     {
@@ -1110,7 +1959,12 @@
       "title": "Інвестиційне середовище як екосистема",
       "kind": "МС",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-RawFCgTxfYuDJTo7bK5Lgu",
+        "filename": "МС-056 — «Інвестиційне середовище як екосистема».docx",
+        "scope": "file"
+      },
       "public_url": null
     },
     {
@@ -1118,7 +1972,12 @@
       "title": "Модель середовища як нове інвестиційне поле",
       "kind": "МС",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-5a9GiF5wmQ1a39Hh9vKjZ3",
+        "filename": "МС-057 — «Модель середовища як нове інвестиційне поле».docx",
+        "scope": "file"
+      },
       "public_url": null
     },
     {
@@ -1126,7 +1985,12 @@
       "title": "Отримані дані та перехід до наступної проєктної стадії",
       "kind": "МС",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-3LpoukKHmswoCBtgq5didf",
+        "filename": "МС-058 — «Отримані дані та перехід до наступної проєктної стадії».docx",
+        "scope": "file"
+      },
       "public_url": null
     },
     {
@@ -1134,7 +1998,12 @@
       "title": "Одновимірний поліфункціональний містобудівний комплекс",
       "kind": "МС",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-MxaZGgVXaGD8qJsbvBXfqA",
+        "filename": "МС-059 — «Одновимірний поліфункціональний містобудівний комплекс».docx",
+        "scope": "file"
+      },
       "public_url": null
     },
     {
@@ -1142,7 +2011,12 @@
       "title": "Типологія об’єктів і систем Моделі середовища",
       "kind": "МС",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-S9dpdLP8uGo2yLyzozyn8d",
+        "filename": "МС-060 — «Типологія об’єктів і систем Моделі середовища».docx",
+        "scope": "file"
+      },
       "public_url": null
     },
     {
@@ -1150,7 +2024,12 @@
       "title": "Просторова типологія Моделі середовища",
       "kind": "МС",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-56oGQUw2HDL7e9DQ3Sc8YP",
+        "filename": "МС-061 — «Просторова типологія Моделі середовища».docx",
+        "scope": "file"
+      },
       "public_url": null
     },
     {
@@ -1158,7 +2037,12 @@
       "title": "Містобудівна типологія Моделі середовища",
       "kind": "МС",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-5EXAo146PcKFzvvf1R7vnv",
+        "filename": "МС-062 — «Містобудівна типологія Моделі середовища».docx",
+        "scope": "file"
+      },
       "public_url": null
     },
     {
@@ -1166,7 +2050,12 @@
       "title": "Інфраструктурна типологія Моделі середовища",
       "kind": "МС",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-TTFGpfwiKUhKncwjH2ZswW",
+        "filename": "МС-063 — «Інфраструктурна типологія Моделі середовища».docx",
+        "scope": "file"
+      },
       "public_url": null
     },
     {
@@ -1174,7 +2063,12 @@
       "title": "Передумови для визначення економічної типології",
       "kind": "МС",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-R3FZKFrs3WRDZ3fJy2zcZp",
+        "filename": "МС-064 — «Передумови для визначення економічної типології».docx",
+        "scope": "file"
+      },
       "public_url": null
     },
     {
@@ -1182,7 +2076,12 @@
       "title": "Тваринництво, аквакультура та рибне господарство у Моделі середовища",
       "kind": "МС",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-85Cb9dq5k55qGJ5c2pnnNn",
+        "filename": "МС-065 — «Тваринництво, аквакультура та рибне господарство у Моделі середовища».docx",
+        "scope": "file"
+      },
       "public_url": null
     },
     {
@@ -1190,7 +2089,12 @@
       "title": "Соціальна організація кластерної громади",
       "kind": "МС",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-QyMdmXmMQmyu7zZ9o4aGzo",
+        "filename": "МС-066 — «Соціальна організація кластерної громади».docx",
+        "scope": "file"
+      },
       "public_url": null
     },
     {
@@ -1198,7 +2102,12 @@
       "title": "Персональний домен людини",
       "kind": "МС",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-QBamgL6u2G3jjnfHnofMzE",
+        "filename": "МС-067 — «Персональний домен людини».docx",
+        "scope": "file"
+      },
       "public_url": null
     },
     {
@@ -1206,7 +2115,12 @@
       "title": "Постполітичність як теоретична характеристика трансформації політичної системи",
       "kind": "МС",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-Bp34P3aV6Wi3SPLmakxGL1",
+        "filename": "МС-068 — «Постполітичність як теоретична характеристика трансформації політичної системи».docx",
+        "scope": "file"
+      },
       "public_url": null
     },
     {
@@ -1214,7 +2128,12 @@
       "title": "Система прямого економічного обліку",
       "kind": "МС",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-Vjy7eqXizNdmq4LvNhtPfA",
+        "filename": "МС-069 — «Система прямого економічного обліку».docx",
+        "scope": "file"
+      },
       "public_url": null
     },
     {
@@ -1222,7 +2141,12 @@
       "title": "Захист постгрошової економіки від маніпулювання та фальсифікації",
       "kind": "МС",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-AdRPkufnRw5Lvr5KANX2CZ",
+        "filename": "МС-070 — «Захист постгрошової економіки від маніпулювання та фальсифікації».docx",
+        "scope": "file"
+      },
       "public_url": null
     },
     {
@@ -1230,7 +2154,12 @@
       "title": "Джерела зростання фрактальної економіки",
       "kind": "МС",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-MnyeCdNSabXL7WZi4tnzfZ",
+        "filename": "МС-071 — «Джерела зростання фрактальної економіки».docx",
+        "scope": "file"
+      },
       "public_url": null
     },
     {
@@ -1238,7 +2167,12 @@
       "title": "Перехідний фіатний інвестиційний контур Моделі середовища",
       "kind": "МС",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-F28BESCYuDXuWbZjBgPDhN",
+        "filename": "МС-072 — «Перехідний фіатний інвестиційний контур Моделі середовища».docx",
+        "scope": "file"
+      },
       "public_url": null
     },
     {
@@ -1246,7 +2180,12 @@
       "title": "Релевантність Моделі середовища світовим тенденціям, стратегіям, вимогам донорів та законодавству",
       "kind": "МС",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-HM4wZ2D7zB1BtMCj88AQc8",
+        "filename": "МС-073 — «Релевантність Моделі середовища світовим тенденціям, стратегіям, вимогам донорів та законодавству».docx",
+        "scope": "file"
+      },
       "public_url": null
     },
     {
@@ -1254,7 +2193,12 @@
       "title": "Містобудівний екструдер",
       "kind": "МС",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-Uw4TvQ67bTcQQu6k4FAWjF",
+        "filename": "МС-074 — «Містобудівний екструдер».docx",
+        "scope": "file"
+      },
       "public_url": null
     },
     {
@@ -1262,7 +2206,12 @@
       "title": "Організаційно-правові суб’єкти виробничої та господарської діяльності",
       "kind": "МС",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-JfS7uCSLzKAmbty2nznFfi",
+        "filename": "МС-075 — «Організаційно-правові суб’єкти виробничої та господарської діяльності».docx",
+        "scope": "file"
+      },
       "public_url": null
     },
     {
@@ -1270,7 +2219,12 @@
       "title": "Редемпція як механізм виконання економічного права",
       "kind": "МС",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-6VXBb7RDcpj5U4c1Fc4n4n",
+        "filename": "МС-076 — «Редемпція як механізм виконання економічного права».docx",
+        "scope": "file"
+      },
       "public_url": null
     },
     {
@@ -1278,7 +2232,12 @@
       "title": "Нормативне врядування та керуючі норми",
       "kind": "МС",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-6fuVxkbBRAMZQA6Tr9SMME",
+        "filename": "МС-077 — «Нормативне врядування та керуючі норми».docx",
+        "scope": "file"
+      },
       "public_url": null
     },
     {
@@ -1286,7 +2245,12 @@
       "title": "Пісочниця реального стану",
       "kind": "МС",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-W7tABjb15QpGqb5GY6VG1C",
+        "filename": "МС-078 — «Пісочниця реального стану».docx",
+        "scope": "file"
+      },
       "public_url": null
     },
     {
@@ -1294,7 +2258,12 @@
       "title": "Приватний економічний контур домену як механізм свободи та саморегуляції",
       "kind": "МС",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-EAmcZKMnsTdHaoQ4vekdBG",
+        "filename": "МС-079 — «Приватний економічний контур домену як механізм свободи та саморегуляції».docx",
+        "scope": "file"
+      },
       "public_url": null
     },
     {
@@ -1302,7 +2271,12 @@
       "title": "Суспільний економічний об’єкт",
       "kind": "МС",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-B9yuGZ2gjZxhH4pqkGu5wZ",
+        "filename": "МС-080 — «Суспільний економічний об’єкт».docx",
+        "scope": "file"
+      },
       "public_url": null
     },
     {
@@ -1310,7 +2284,12 @@
       "title": "КЛВ як механізм стимулювання антиентропійної поведінки",
       "kind": "МС",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-Qg4ifwrpM67ii2gmGYRzoE",
+        "filename": "МС-081 — «КЛВ як механізм стимулювання антиентропійної поведінки».docx",
+        "scope": "file"
+      },
       "public_url": null
     },
     {
@@ -1318,7 +2297,12 @@
       "title": "Розрахункова самодостатність кластера",
       "kind": "МС",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-1t8JkxwzQmcGnpZdhf3NA4",
+        "filename": "МС-082 — «Розрахункова самодостатність кластера».docx",
+        "scope": "file"
+      },
       "public_url": null
     },
     {
@@ -1326,7 +2310,12 @@
       "title": "Макроекономічна агрегація та агреговане поле майбутніх потреб",
       "kind": "МС",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-HQJWZQRARPW4JtUJ5L5gbM",
+        "filename": "МС-083 — «Макроекономічна агрегація та агреговане поле майбутніх потреб».docx",
+        "scope": "file"
+      },
       "public_url": null
     },
     {
@@ -1334,7 +2323,12 @@
       "title": "Гарантовані майбутні потреби та рекурсивна економічна структура",
       "kind": "МС",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-2ZQJgBuAoxnRftGgMiZspB",
+        "filename": "МС-084 — «Гарантовані майбутні потреби та рекурсивна економічна структура».docx",
+        "scope": "file"
+      },
       "public_url": null
     },
     {
@@ -1342,7 +2336,12 @@
       "title": "Від запиту домену до необхідної спроможності",
       "kind": "МС",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-93qY8cysZ1rzZSZ9Z89MRw",
+        "filename": "МС-085 — «Від запиту домену до необхідної спроможності».docx",
+        "scope": "file"
+      },
       "public_url": null
     },
     {
@@ -1350,7 +2349,12 @@
       "title": "Простежуване походження економічного результату",
       "kind": "МС",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-G24De89uLaNSfo6qb9DChL",
+        "filename": "МС-086 — «Простежуване походження економічного результату».docx",
+        "scope": "file"
+      },
       "public_url": null
     },
     {
@@ -1358,7 +2362,12 @@
       "title": "Приватність персонального домену та верифікація без розкриття даних",
       "kind": "МС",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-MfNUfSHThFPdbUhUY8ZM38",
+        "filename": "МС-087 — «Приватність персонального домену та верифікація без розкриття даних».docx",
+        "scope": "file"
+      },
       "public_url": null
     },
     {
@@ -1366,128 +2375,210 @@
       "title": "Стандарти сумісності Нової композиції технологій",
       "kind": "МС",
       "revision": null,
-      "text_ref": null,
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-X2EfxNjjYJaUc72w4Q99Qf",
+        "filename": "МС-088 — «Стандарти сумісності Нової композиції технологій».docx",
+        "scope": "file"
+      },
       "public_url": null
     },
     {
       "id": "РМС-01",
       "title": "Демонстраційна модель середовища",
       "kind": "РМС",
-      "revision": null,
-      "text_ref": null,
+      "revision": "0.2",
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-Kx2pXTBKKky9LipfwpZXXf",
+        "filename": "РМС-01_Демонстраційна_модель_середовища_0.2(1).docx",
+        "scope": "file"
+      },
       "public_url": null
     },
     {
       "id": "РМС-02",
       "title": "Консорціум Моделі середовища",
       "kind": "РМС",
-      "revision": null,
-      "text_ref": null,
+      "revision": "0.1",
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-CByv6th7wMLiXo6dGuc63x",
+        "filename": "РМС-02_Консорціум_Моделі_середовища_0.1(1).docx",
+        "scope": "file"
+      },
       "public_url": null
     },
     {
       "id": "РМС-03",
       "title": "Фінансування Демонстраційної моделі середовища",
       "kind": "РМС",
-      "revision": null,
-      "text_ref": null,
+      "revision": "0.1",
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-5GY1NaMGizdrjgQ7WDyUXF",
+        "filename": "РМС-03_Фінансування_Демонстраційної_моделі_середовища_0.1(1).docx",
+        "scope": "file"
+      },
       "public_url": null
     },
     {
       "id": "РМС-04",
       "title": "Громадська організація «Демонстраційна модель середовища»",
       "kind": "РМС",
-      "revision": null,
-      "text_ref": null,
+      "revision": "0.1",
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-P7eyL2auY2citm5bmthTVy",
+        "filename": "РМС-04_Громадська_організація_Демонстраційна_модель_середовища_0.1(1).docx",
+        "scope": "file"
+      },
       "public_url": null
     },
     {
       "id": "РМС-05",
       "title": "«Фенікс»",
       "kind": "РМС",
-      "revision": null,
-      "text_ref": null,
+      "revision": "0.1",
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-7YGiyp4jeH4QjBEJfNx8AN",
+        "filename": "РМС-05_Фенікс_0.1_повна.docx",
+        "scope": "file"
+      },
       "public_url": null
     },
     {
       "id": "РМС-07",
       "title": "Прогресивність Моделі середовища",
       "kind": "РМС",
-      "revision": null,
-      "text_ref": null,
+      "revision": "0.2",
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-GrPLGt8DPfKN85AqEThgvp",
+        "filename": "РМС-07_Прогресивність_0.2_повна.docx",
+        "scope": "file"
+      },
       "public_url": null
     },
     {
       "id": "СМ-001",
       "title": "Деградація лінійних сіл уздовж транспортних артерій",
       "kind": "СМ",
-      "revision": null,
-      "text_ref": null,
+      "revision": "0.1",
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-BMSS5N1d8jGq2byLNPcDAR",
+        "filename": "СМ-001_Деградація_лінійних_сіл_0.1.docx",
+        "scope": "file"
+      },
       "public_url": null
     },
     {
       "id": "СМ-002",
       "title": "Київ: фактична конструкція керування та самовідтворення деградації",
       "kind": "СМ",
-      "revision": null,
-      "text_ref": null,
+      "revision": "0.1",
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-4xK3eApUSkScQWwSxKUMcq",
+        "filename": "СМ-002_Київ_0.1.docx",
+        "scope": "file"
+      },
       "public_url": null
     },
     {
       "id": "СМ-003",
       "title": "Структурно-функціональна невідповідність суспільної діяльності та економічних очікувань",
       "kind": "СМ",
-      "revision": null,
-      "text_ref": null,
+      "revision": "0.1",
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-7spEp2x8uHswRLRP3KqAbw",
+        "filename": "СМ-003_Структурно-функціональна_невідповідність_0.1(1).docx",
+        "scope": "file"
+      },
       "public_url": null
     },
     {
       "id": "СМ-004",
       "title": "Передумови зміни агротехнологічної парадигми",
       "kind": "СМ",
-      "revision": null,
-      "text_ref": null,
+      "revision": "0.1",
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-JZdJ3rNMkKMSDPgeeGaaGw",
+        "filename": "СМ-004_Передумови_зміни_агротехнологічної_парадигми_0.1.docx",
+        "scope": "file"
+      },
       "public_url": null
     },
     {
       "id": "СМ-005",
       "title": "Актуалізація відбудови України на нових принципах",
       "kind": "СМ",
-      "revision": null,
-      "text_ref": null,
+      "revision": "0.1",
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-RUVBknm68WZ3uSMnrFSZTg",
+        "filename": "СМ-005_Актуалізація_відбудови_0.1.docx",
+        "scope": "file"
+      },
       "public_url": null
     },
     {
       "id": "СМ-006",
       "title": "Методологічні обмеження існуючих принципів керування територіальними громадами",
       "kind": "СМ",
-      "revision": null,
-      "text_ref": null,
+      "revision": "0.1",
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-BoxjtAakLjQhnEZR4ebMfu",
+        "filename": "СМ-006_редакція_0.1.docx",
+        "scope": "file"
+      },
       "public_url": null
     },
     {
       "id": "АМ-001",
       "title": "ISTOTA — потенційна технологічна основа реалізації персонального самокерованого домену",
       "kind": "АМ",
-      "revision": null,
-      "text_ref": null,
+      "revision": "0.1",
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-UwARh96UJjzqjyEgQQFwnw",
+        "filename": "АМ-001_ISTOTA_0.1(1).docx",
+        "scope": "file"
+      },
       "public_url": null
     },
     {
       "id": "АМ-002",
       "title": "ХХ Міжнародна конференція УДУНТ як актуалізація залучення наукового середовища до розроблення Демонстраційної моделі середовища",
       "kind": "АМ",
-      "revision": null,
-      "text_ref": null,
+      "revision": "0.1",
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-2WEjWP2VLhncdWfzqwk5D5",
+        "filename": "АМ-002_Конференція_УДУНТ_0.1(1).docx",
+        "scope": "file"
+      },
       "public_url": null
     },
     {
       "id": "АМ-003",
       "title": "Професійний діалог щодо відбудови тотально зруйнованих територій України",
       "kind": "АМ",
-      "revision": null,
-      "text_ref": null,
+      "revision": "0.1",
+      "text_ref": {
+        "provider": "openai_vector_store",
+        "file_id": "file-LA8KajBLEJbzTHcxzCLoqM",
+        "filename": "АМ-003_Професійний_діалог_0.1.docx",
+        "scope": "file"
+      },
       "public_url": null
     }
-  ]
+  ],
+  "vector_store_id": "vs_6b17ab947e888191ada519f3261ee07c",
+  "inventory_file_count": 105
 }
