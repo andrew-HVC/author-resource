@@ -9001,6 +9001,19 @@ function oracleV03Input(input){
   });
   return {question:input.question.trim(),history};
 }
+function oracleV03AllocateFullMaterials(materials,explicitIds,budget=90000){
+  const full=[],included=new Set();let remaining=budget;
+  const add=a=>{if(included.has(a.material_id)||a.text.length>remaining)return false;full.push({id:a.material_id,title:a.title,text:a.text});included.add(a.material_id);remaining-=a.text.length;return true};
+  const explicit=materials.filter(a=>explicitIds.has(a.material_id));
+  const other=materials.filter(a=>!explicitIds.has(a.material_id));
+  for(const a of explicit)add(a);
+  // Reserve a fair share for each candidate before large texts can consume the budget.
+  const share=Math.floor(remaining/Math.max(1,other.length));
+  for(const a of other)if(a.text.length<=share)add(a);
+  // Use the remaining capacity in original relevance order.
+  for(const a of other)add(a);
+  return {full,omitted:materials.filter(a=>!included.has(a.material_id)).map(a=>a.material_id),sizes:materials.map(a=>({id:a.material_id,characters:a.text.length,full:included.has(a.material_id)}))};
+}
 async function oracleV03PrepareKnowledge(retrieval,input){
   const ids=new Set(),unknown_ids=new Set();
   const explicit=[...input.question.matchAll(/(?:РМС-\d{2}|МС-\d{3}|АТ-\d{3}|СМ-\d{3}|АМ-\d{3})/gu)].map(x=>x[0]);
@@ -9030,12 +9043,7 @@ async function oracleV03PrepareKnowledge(retrieval,input){
   // Resource bounds are operational, not subject/participant classification.
   for(const id of ranked){if(selected.size>=Math.max(6,ids.size))break;selected.add(id)}
   const materials=await Promise.all([...selected].map(id=>retrieval.address(id)));
-  const full=[];let chars=0;
-  for(const a of materials){
-    if(chars+a.text.length>90000)continue;
-    full.push({id:a.material_id,title:a.title,text:a.text});chars+=a.text.length;
-  }
-  const omitted=[...selected].filter(id=>!full.some(a=>a.id===id));
+  const {full,omitted,sizes}=oracleV03AllocateFullMaterials(materials,ids);
   const excerpts=[];
   let excerptChars=0;
   for(const h of hits){
@@ -9044,7 +9052,26 @@ async function oracleV03PrepareKnowledge(retrieval,input){
     if(excerpts.some(x=>x.id===id&&x.text===h.text)||excerptChars+h.text.length>24000)continue;
     excerpts.push({id,filename:h.filename,text:h.text,score:h.score});excerptChars+=h.text.length;
   }
-  return {materials:full,excerpts,unknown_ids:[...unknown_ids],omitted_materials:omitted,ranked_ids:ranked,query_count:queries.length};
+  return {materials:full,excerpts,unknown_ids:[...unknown_ids],omitted_materials:omitted,material_sizes:sizes,ranked_ids:ranked,query_count:queries.length};
+}
+function oracleV03EvidenceBlocks(text,prefix){
+  // Lossless partition; prefer a nearby whitespace boundary, without changing source characters.
+  const blocks=[];let start=0;
+  while(start<text.length){
+    let end=Math.min(start+1000,text.length);
+    if(end<text.length){const part=text.slice(start,end);const boundary=Math.max(part.lastIndexOf("\n"),part.lastIndexOf(" "));if(boundary>=600)end=start+boundary+1;}
+    blocks.push({evidence_id:prefix+"-"+String(blocks.length+1),text:text.slice(start,end)});start=end;
+  }
+  return blocks;
+}
+function oracleV03EvidenceView(knowledge){
+  const {materials,excerpts,...rest}=knowledge;
+  return {...rest,materials:materials.map((m,i)=>({id:m.id,title:m.title,blocks:oracleV03EvidenceBlocks(m.text,"F"+(i+1))})),excerpts:excerpts.map((e,i)=>({id:e.id,filename:e.filename,score:e.score,blocks:oracleV03EvidenceBlocks(e.text,"S"+(i+1))}))};
+}
+function oracleV03EvidenceIndex(knowledge){
+  const view=oracleV03EvidenceView(knowledge),index=new Map();
+  for(const source of [...view.materials,...view.excerpts])for(const block of source.blocks)index.set(block.evidence_id,{id:source.id,text:block.text});
+  return index;
 }
 function oracleV03ReferenceIds(knowledge){
   return [...new Set([...knowledge.materials.map(x=>x.id),...knowledge.excerpts.map(x=>x.id)].filter(id=>typeof id==="string"&&ORACLE_V03_CATALOG.has(id)))];
@@ -9062,9 +9089,8 @@ function oracleV03ValidateAnswer(value,knowledge){
   if(!value||typeof value.answer!=="string"||!value.answer.trim()||value.answer.length>30000||!["sufficient","limited"].includes(value.understanding))throw Error("invalid_answer");
   // Source links are programmatically resolved, never accepted from model output.
   if(/https?:\/\/|<\s*a(?:\s|>)/iu.test(value.answer))throw Error("model_generated_link");
-  const byId=new Map();
-  for(const m of knowledge.materials)byId.set(m.id,[m.text]);
-  for(const e of knowledge.excerpts)if(e.id){if(!byId.has(e.id))byId.set(e.id,[]);byId.get(e.id).push(e.text)}
+  const byId=new Set(oracleV03ReferenceIds(knowledge));
+  const evidenceIndex=oracleV03EvidenceIndex(knowledge);
   for(const key of ["sources","further_reading"]){
     const refs=value[key];if(!Array.isArray(refs)||refs.length>16)throw Error("invalid_references");
     const seen=new Set();
@@ -9078,9 +9104,10 @@ function oracleV03ValidateAnswer(value,knowledge){
       if(r.aspect.length>800)fail("aspect_too_long");
       if(/https?:\/\//iu.test(r.aspect))fail("model_generated_aspect_url");
       if(typeof r.evidence!=="string")fail("invalid_evidence_type");
-      const quote=oracleV03Normalize(r.evidence);
-      if(quote.length<20||quote.length>1200)fail("evidence_length","reference_evidence_mismatch");
-      if(!byId.get(r.id).some(t=>oracleV03Normalize(t).includes(quote)))fail("evidence_not_found","reference_evidence_mismatch");
+      const block=evidenceIndex.get(r.evidence);
+      if(!block)fail("evidence_id_not_found","reference_evidence_mismatch");
+      if(block.id!==r.id)fail("evidence_wrong_material","reference_evidence_mismatch");
+      if(oracleV03Normalize(block.text).length<20)fail("evidence_block_too_short","reference_evidence_mismatch");
       seen.add(r.id);
     }
   }
@@ -9092,8 +9119,8 @@ const ORACLE_V03_COMMON_PROCEDURE_RULES=[
   "Розрізняй призначення епістем, Атласу, РМС, СМ і АМ. Синтезуй фактично надані знання, не підміняй авторські положення загальними знаннями чи власними висновками.",
   "Не вважай сам факт наявності пошукового збігу доказом релевантності. Не використовуй невідомі ідентифікатори як встановлені джерела.",
   "Якщо наданих знань недостатньо для розуміння предмета, прямо поясни: недостатньо розуміння; ти лише інтерфейс Моделі середовища. Познач межу висновку і надай фактично опрацьовані релевантні матеріали, якщо вони є.",
-  "У sources вкажи матеріали, на яких безпосередньо ґрунтується відповідь; у further_reading — матеріали для поглибленого вивчення. Для кожного вкажи ідентифікатор, конкретний аспект і дослівний доказовий фрагмент наданого тексту (20–1200 символів). Не вигадуй URL і не пиши URL у відповіді чи описі аспекту. Ідентифікатори без доказового фрагмента не допускаються. Невстановлена стаття Атласу не є ідентифікованим джерелом.",
-  "Для sources і further_reading використовуй виключно точні ідентифікатори зі списку allowed_reference_ids. Не посилайся на статті, лише згадані у тексті іншого джерела, якщо їх власного тексту не надано. Кожен ідентифікатор може бути лише один раз у кожній колекції; кілька аспектів одного джерела об'єднуй. Aspect має бути непорожнім, до 800 символів, без URL. Доказовий фрагмент копіюй з наданого тексту, не виправляй його правопис. За відсутності придатних джерел залиш відповідну колекцію порожньою та обмеж висновки.",
+  "У sources вкажи матеріали, на яких безпосередньо ґрунтується відповідь; у further_reading — матеріали для поглибленого вивчення. Для кожного вкажи ідентифікатор матеріалу, конкретний аспект і в полі evidence точний evidence_id одного релевантного блока з текстом цього матеріалу. Не переписуй цитату: програмний код встановлює точний текст за evidence_id. Не вигадуй URL і не пиши URL у відповіді чи описі аспекту. Ідентифікатори без доказового фрагмента не допускаються. Невстановлена стаття Атласу не є ідентифікованим джерелом.",
+  "Для sources і further_reading використовуй виключно точні ідентифікатори зі списку allowed_reference_ids. Не посилайся на статті, лише згадані у тексті іншого джерела, якщо їх власного тексту не надано. Кожен ідентифікатор може бути лише один раз у кожній колекції; кілька аспектів одного джерела об'єднуй. Aspect має бути непорожнім, до 800 символів, без URL. Обирай існуючий evidence_id, що належить саме зазначеному матеріалу; перевір змістову відповідність блока аспекту. Не використовуй блок іншого матеріалу і не вигадуй ідентифікатор блока. За відсутності придатних джерел залиш відповідну колекцію порожньою та обмеж висновки.",
   "Відповідь українською, якщо співрозмовник не просить іншу мову. Використовуй погоджене написання проект, проектування, проектний через е."
 ].join("\n");
 function oracleV03MakeModel(env,calls,fetcher=fetch){
@@ -9115,13 +9142,13 @@ function oracleV03MakeModel(env,calls,fetcher=fetch){
   };
 }
 async function oracleV03Generate(input,knowledge,model){
-  const result=await model("generation","Перша процедура: встанови предмет запиту, аналітично опрацюй надані знання та сформуй відповідь і предметну навігацію. Якщо доказів бракує, встанови understanding=limited. Не додавай стратегічних завдань.",{input,knowledge,allowed_reference_ids:oracleV03ReferenceIds(knowledge)},ORACLE_V03_ANSWER_SCHEMA);
+  const result=await model("generation","Перша процедура: встанови предмет запиту, аналітично опрацюй надані знання та сформуй відповідь і предметну навігацію. Якщо доказів бракує, встанови understanding=limited. Не додавай стратегічних завдань.",{input,knowledge:oracleV03EvidenceView(knowledge),allowed_reference_ids:oracleV03ReferenceIds(knowledge)},ORACLE_V03_ANSWER_SCHEMA);
   // Control receives the exact generated result even if its references need correction.
   if(!result||typeof result.answer!=="string"||!result.answer.trim()||result.answer.length>30000)throw Error("generation_invalid_answer");
   return result;
 }
 async function oracleV03Control(input,knowledge,draft,model){
-  const checked=await model("control","Друга процедура: перевір точну сформовану відповідь, всі її висновки, контекст, логічні відношення, авторський статус і посилання за тією самою методологією та наданими знаннями. decision=accept лише якщо відповідає усім критеріям, result тоді має бути дослівно тотожний draft. decision=correct — цільово виправ помилкове міркування та залежні висновки в result; decision=limit — обмеж висновок, прямо познач недостатність розуміння, result.understanding=limited. Не запускай новий цикл і не додавай неперевірених джерел. issues — короткі змістові причини рішення.",{input,knowledge,draft,allowed_reference_ids:oracleV03ReferenceIds(knowledge),draft_validation:oracleV03DraftValidation(draft,knowledge)},ORACLE_V03_CONTROL_SCHEMA);
+  const checked=await model("control","Друга процедура: перевір точну сформовану відповідь, всі її висновки, контекст, логічні відношення, авторський статус і посилання за тією самою методологією та наданими знаннями. decision=accept лише якщо відповідає усім критеріям, result тоді має бути дослівно тотожний draft. decision=correct — цільово виправ помилкове міркування та залежні висновки в result; decision=limit — обмеж висновок, прямо познач недостатність розуміння, result.understanding=limited. Не запускай новий цикл і не додавай неперевірених джерел. issues — короткі змістові причини рішення.",{input,knowledge:oracleV03EvidenceView(knowledge),draft,allowed_reference_ids:oracleV03ReferenceIds(knowledge),draft_validation:oracleV03DraftValidation(draft,knowledge)},ORACLE_V03_CONTROL_SCHEMA);
   if(!checked||!["accept","correct","limit"].includes(checked.decision)||!Array.isArray(checked.issues)||checked.issues.some(x=>typeof x!=="string"))throw Error("control_invalid_result");
   const result=oracleV03ValidateAnswer(checked.result,knowledge);
   if(checked.decision==="accept"&&JSON.stringify(result)!==JSON.stringify(draft))throw Error("control_accept_changed_draft");
@@ -9142,9 +9169,9 @@ async function oracleV03ProcedureCycle(env,input,services={}){
     const knowledge=await oracleV03PrepareKnowledge(retrieval,normalized);
     const model=services.model||oracleV03MakeModel(env,calls,services.fetcher||fetch);
     const draft=await oracleV03Generate(normalized,knowledge,model);
-    referenceContext={allowed_reference_ids:oracleV03ReferenceIds(knowledge),draft_validation:oracleV03DraftValidation(draft,knowledge),full_ids:knowledge.materials.map(x=>x.id),excerpt_count:knowledge.excerpts.length};
+    referenceContext={allowed_reference_ids:oracleV03ReferenceIds(knowledge),draft_validation:oracleV03DraftValidation(draft,knowledge),full_ids:knowledge.materials.map(x=>x.id),excerpt_count:knowledge.excerpts.length,material_sizes:knowledge.material_sizes,omitted_materials:knowledge.omitted_materials};
     const controlled=await oracleV03Control(normalized,knowledge,draft,model);
-    return {ok:true,...oracleV03ResolveReferences(controlled.result),control:{decision:controlled.decision,issues:controlled.issues},diagnostics:{calls,knowledge:{query_count:knowledge.query_count,full_ids:knowledge.materials.map(x=>x.id),excerpt_count:knowledge.excerpts.length,unknown_ids:knowledge.unknown_ids,omitted_materials:knowledge.omitted_materials},duration_ms:Date.now()-started}};
+    return {ok:true,...oracleV03ResolveReferences(controlled.result),control:{decision:controlled.decision,issues:controlled.issues},diagnostics:{calls,knowledge:{query_count:knowledge.query_count,full_ids:knowledge.materials.map(x=>x.id),excerpt_count:knowledge.excerpts.length,unknown_ids:knowledge.unknown_ids,omitted_materials:knowledge.omitted_materials,material_sizes:knowledge.material_sizes},duration_ms:Date.now()-started}};
   }catch(e){return {ok:false,answer:"Не вдалося завершити формування та змістовий контроль відповіді. Неперевірену відповідь не надаю.",error:String(e.message||e).slice(0,160),diagnostics:{calls,reference_context:referenceContext,reference_detail:e.reference_detail||null,duration_ms:Date.now()-started}}}
 }
 async function oracleV03ProcedureSmoke(){
@@ -9152,7 +9179,7 @@ async function oracleV03ProcedureSmoke(){
   const test=async(name,fn)=>{try{checks.push({name,passed:await fn()===true})}catch(e){checks.push({name,passed:false,error:String(e.message||e)})}};
   const evidence="Екологічний каркас є первинною складовою тестового тексту.";
   const knowledge={materials:[{id:"МС-022",title:"Екологічний каркас",text:evidence}],excerpts:[]};
-  const good={answer:"Тестова відповідь.",understanding:"sufficient",sources:[{id:"МС-022",aspect:"Тестовий аспект",evidence}],further_reading:[]};
+  const good={answer:"Тестова відповідь.",understanding:"sufficient",sources:[{id:"МС-022",aspect:"Тестовий аспект",evidence:"F1-1"}],further_reading:[]};
   const rejects=async(fn,code)=>{try{await fn();return false}catch(e){return e.message===code}};
   await test("same_methodology_both_procedures",async()=>{const calls=[],payloads=[];const fake=async(u,i)=>{payloads.push(JSON.parse(i.body));return {ok:true,status:200,json:async()=>({status:"completed",output:[{type:"message",role:"assistant",content:[{type:"output_text",text:"{}"}]}]})}};const m=oracleV03MakeModel({OPENAI_API_KEY:"synthetic"},calls,fake);await m("generation","G",{},ORACLE_V03_ANSWER_SCHEMA);await m("control","C",{},ORACLE_V03_CONTROL_SCHEMA);return payloads.length===2&&payloads.every(x=>x.instructions.startsWith(ORACLE_V03_METHODOLOGY)&&x.store===false)});
   await test("actual_sources_accepted",()=>oracleV03ValidateAnswer(good,knowledge)===good);
@@ -9161,9 +9188,9 @@ async function oracleV03ProcedureSmoke(){
   await test("model_link_rejected",()=>rejects(()=>oracleV03ValidateAnswer({...good,answer:"https://example.org"},knowledge),"model_generated_link"));
   await test("diagnoses_duplicate_reference",()=>{const r=oracleV03DraftValidation({...good,sources:[good.sources[0],good.sources[0]]},knowledge);return !r.ok&&r.reference_detail?.reason==="duplicate_id_in_collection"&&r.reference_detail?.index===1});
   await test("diagnoses_unread_catalog_material",()=>{const r=oracleV03DraftValidation({...good,sources:[{...good.sources[0],id:"МС-029"}]},knowledge);return !r.ok&&r.reference_detail?.reason==="material_not_in_supplied_knowledge"&&r.reference_detail?.id==="МС-029"});
-  await test("diagnoses_aspect_and_evidence",()=>{const a=oracleV03DraftValidation({...good,sources:[{...good.sources[0],aspect:""}]},knowledge),b=oracleV03DraftValidation({...good,sources:[{...good.sources[0],evidence:"Вигаданий доказовий фрагмент."}]},knowledge);return a.reference_detail?.reason==="empty_aspect"&&b.reference_detail?.reason==="evidence_not_found"});
+  await test("diagnoses_aspect_and_evidence",()=>{const a=oracleV03DraftValidation({...good,sources:[{...good.sources[0],aspect:""}]},knowledge),b=oracleV03DraftValidation({...good,sources:[{...good.sources[0],evidence:"Вигаданий доказовий фрагмент."}]},knowledge);return a.reference_detail?.reason==="empty_aspect"&&b.reference_detail?.reason==="evidence_id_not_found"});
   await test("control_receives_reference_constraints",async()=>{const bad={...good,sources:[{...good.sources[0],id:"МС-029"}]};let received=false;await oracleV03Control({},knowledge,bad,async(p,t,i)=>{received=i.draft===bad&&i.allowed_reference_ids.join(",")==="МС-022"&&i.draft_validation.reference_detail?.reason==="material_not_in_supplied_knowledge";return {decision:"correct",issues:["Виправлено джерело"],result:good}});return received});
-  await test("control_receives_exact_draft_and_knowledge",async()=>{let exact=false;const r=await oracleV03Control({question:"q",history:[]},knowledge,good,async(p,t,i)=>{exact=i.draft===good&&i.knowledge===knowledge;return {decision:"accept",issues:[],result:good}});return exact&&r.result===good});
+  await test("control_receives_exact_draft_and_knowledge",async()=>{let exact=false;const r=await oracleV03Control({question:"q",history:[]},knowledge,good,async(p,t,i)=>{exact=i.draft===good&&i.knowledge.materials[0].blocks[0].text===evidence&&i.knowledge.materials[0].blocks[0].evidence_id==="F1-1";return {decision:"accept",issues:[],result:good}});return exact&&r.result===good});
   await test("accept_cannot_change_answer",()=>rejects(()=>oracleV03Control({},knowledge,good,async()=>({decision:"accept",issues:[],result:{...good,answer:"Змінено."}})),"control_accept_changed_draft"));
   await test("targeted_correction_allowed",async()=>{const r=await oracleV03Control({},knowledge,good,async()=>({decision:"correct",issues:["Виправлення"],result:{...good,answer:"Виправлено."}}));return r.result.answer==="Виправлено."});
   await test("limited_result_allowed",async()=>{const r=await oracleV03Control({},knowledge,good,async()=>({decision:"limit",issues:["Недостатність знань"],result:{...good,understanding:"limited"}}));return r.result.understanding==="limited"});
@@ -9172,7 +9199,12 @@ async function oracleV03ProcedureSmoke(){
   const retrieval={lookup:id=>ORACLE_V03_CATALOG.get(id),semantic:async()=>({hits:[{material_id:"МС-022",file_id:ORACLE_V03_CATALOG.get("МС-022").file_id,text:evidence}]}),address:async id=>({material_id:id,title:"Тест",text:evidence})};
   await test("exactly_two_procedures_and_no_recursion",async()=>{const order=[];const r=await oracleV03ProcedureCycle({}, {question:"МС-022",history:[]},{retrieval,model:async(p)=>{order.push(p);return p==="generation"?good:{decision:"accept",issues:[],result:good}}});return r.ok&&order.join(",")==="generation,control"});
   await test("control_failure_blocks_unverified_draft",async()=>{const order=[];const r=await oracleV03ProcedureCycle({}, {question:"МС-022"},{retrieval,model:async(p)=>{order.push(p);if(p==="control")throw Error("control_failure");return good}});return !r.ok&&r.answer!==good.answer&&order.join(",")==="generation,control"});
+  await test("evidence_partition_lossless",()=>{const original=("Рядок із текстом і пробілами.\n").repeat(200)+"Кінець.";const blocks=oracleV03EvidenceBlocks(original,"T");return blocks.map(x=>x.text).join("")===original&&blocks.every(x=>x.text.length<=1000)&&new Set(blocks.map(x=>x.evidence_id)).size===blocks.length});
+  await test("evidence_id_resolves_original",()=>oracleV03EvidenceIndex(knowledge).get("F1-1").text===evidence);
+  await test("evidence_wrong_material_rejected",()=>{const k={materials:[...knowledge.materials,{id:"МС-029",title:"Транспорт",text:"Інший доказовий текст матеріалу."}],excerpts:[]};const v=oracleV03DraftValidation({...good,sources:[{...good.sources[0],id:"МС-029"}]},k);return v.reference_detail?.reason==="evidence_wrong_material"});
+  await test("fair_budget_preserves_smaller_materials",()=>{const m=[{material_id:"МС-039",text:"a".repeat(65)},{material_id:"МС-028",text:"b".repeat(25)},{material_id:"МС-029",text:"c".repeat(15)},{material_id:"МС-052",text:"d".repeat(10)}];const r=oracleV03AllocateFullMaterials(m,new Set(),90);return r.full.some(x=>x.id==="МС-029")&&r.full.some(x=>x.id==="МС-052")&&r.full.reduce((n,x)=>n+x.text.length,0)<=90});
+  await test("explicit_material_has_priority",()=>{const m=[{material_id:"МС-039",text:"a".repeat(60)},{material_id:"МС-029",text:"b".repeat(80)}];const r=oracleV03AllocateFullMaterials(m,new Set(["МС-029"]),90);return r.full.length===1&&r.full[0].id==="МС-029"});
   await test("history_is_plain_dialogue",()=>{const r=oracleV03Input({question:"Далі?",history:[{role:"assistant",content:"Раніше",strategic_state:{}}],strategic_task:{}});return r.history[0].content==="Раніше"&&!Object.hasOwn(r.history[0],"strategic_state")&&!Object.hasOwn(r,"strategic_task")});
   return {ok:checks.every(x=>x.passed),passed:checks.filter(x=>x.passed).length,total:checks.length,checks};
 }
-const ORACLE_V03_PROCEDURES_TEST_HTML='<!doctype html><html lang="uk"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Оракул 0.3 — процедури</title><style>body{font:16px system-ui;max-width:900px;margin:40px auto;padding:16px}input,textarea,button{font:inherit;padding:10px;margin:6px 0}input,textarea{width:90%}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#eee;padding:16px}</style><h1>Оракул 0.3 — контроль процедур</h1><form id="f"><label>ORACLE_TEST_TOKEN<br><input id="t" type="password" required autocomplete="off"></label><br><label>Запит для реального тесту<br><textarea id="q" rows="3">Поясни роль екологічного каркаса в Моделі середовища на основі МС-022.</textarea></label><br><button type="submit" id="b">18 програмних перевірок</button> <button type="button" id="live">Реальний тест (2 виклики моделі)</button></form><pre id="r"></pre><script>const f=document.getElementById("f"),t=document.getElementById("t"),q=document.getElementById("q"),b=document.getElementById("b"),live=document.getElementById("live"),r=document.getElementById("r");async function run(mode){if(!t.value.trim()){t.focus();return}b.disabled=live.disabled=true;r.textContent="Перевірка…";try{const x=await fetch(location.pathname,{method:"POST",headers:{Authorization:"Bearer "+t.value.trim(),"Content-Type":"application/json"},body:JSON.stringify({mode,question:q.value,history:[]}),credentials:"omit",cache:"no-store",redirect:"error"});r.textContent=JSON.stringify(await x.json(),null,2)}catch(e){r.textContent=String(e.message)}finally{b.disabled=live.disabled=false}}f.onsubmit=e=>{e.preventDefault();run("smoke")};live.onclick=()=>run("live");</script></html>';
+const ORACLE_V03_PROCEDURES_TEST_HTML='<!doctype html><html lang="uk"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Оракул 0.3 — процедури</title><style>body{font:16px system-ui;max-width:900px;margin:40px auto;padding:16px}input,textarea,button{font:inherit;padding:10px;margin:6px 0}input,textarea{width:90%}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#eee;padding:16px}</style><h1>Оракул 0.3 — контроль процедур</h1><form id="f"><label>ORACLE_TEST_TOKEN<br><input id="t" type="password" required autocomplete="off"></label><br><label>Запит для реального тесту<br><textarea id="q" rows="3">Поясни роль екологічного каркаса в Моделі середовища на основі МС-022.</textarea></label><br><button type="submit" id="b">23 програмних перевірок</button> <button type="button" id="live">Реальний тест (2 виклики моделі)</button></form><pre id="r"></pre><script>const f=document.getElementById("f"),t=document.getElementById("t"),q=document.getElementById("q"),b=document.getElementById("b"),live=document.getElementById("live"),r=document.getElementById("r");async function run(mode){if(!t.value.trim()){t.focus();return}b.disabled=live.disabled=true;r.textContent="Перевірка…";try{const x=await fetch(location.pathname,{method:"POST",headers:{Authorization:"Bearer "+t.value.trim(),"Content-Type":"application/json"},body:JSON.stringify({mode,question:q.value,history:[]}),credentials:"omit",cache:"no-store",redirect:"error"});r.textContent=JSON.stringify(await x.json(),null,2)}catch(e){r.textContent=String(e.message)}finally{b.disabled=live.disabled=false}}f.onsubmit=e=>{e.preventDefault();run("smoke")};live.onclick=()=>run("live");</script></html>';
