@@ -9046,6 +9046,18 @@ async function oracleV03PrepareKnowledge(retrieval,input){
   }
   return {materials:full,excerpts,unknown_ids:[...unknown_ids],omitted_materials:omitted,ranked_ids:ranked,query_count:queries.length};
 }
+function oracleV03ReferenceIds(knowledge){
+  return [...new Set([...knowledge.materials.map(x=>x.id),...knowledge.excerpts.map(x=>x.id)].filter(id=>typeof id==="string"&&ORACLE_V03_CATALOG.has(id)))];
+}
+function oracleV03ReferenceError(code,reason,collection,index,id){
+  const e=Error(code);
+  e.reference_detail={reason,collection,index,id:typeof id==="string"&&/^(?:РМС-\d{2}|МС-\d{3}|АТ-\d{3}|СМ-\d{3}|АМ-\d{3})$/u.test(id)?id:null};
+  return e;
+}
+function oracleV03DraftValidation(draft,knowledge){
+  try{oracleV03ValidateAnswer(draft,knowledge);return {ok:true}}
+  catch(e){return {ok:false,code:String(e.message||e).slice(0,120),reference_detail:e.reference_detail||null}}
+}
 function oracleV03ValidateAnswer(value,knowledge){
   if(!value||typeof value.answer!=="string"||!value.answer.trim()||value.answer.length>30000||!["sufficient","limited"].includes(value.understanding))throw Error("invalid_answer");
   // Source links are programmatically resolved, never accepted from model output.
@@ -9056,10 +9068,19 @@ function oracleV03ValidateAnswer(value,knowledge){
   for(const key of ["sources","further_reading"]){
     const refs=value[key];if(!Array.isArray(refs)||refs.length>16)throw Error("invalid_references");
     const seen=new Set();
-    for(const r of refs){
-      if(!r||typeof r.id!=="string"||!byId.has(r.id)||seen.has(r.id)||typeof r.aspect!=="string"||!r.aspect.trim()||r.aspect.length>800||/https?:\/\//iu.test(r.aspect)||typeof r.evidence!=="string")throw Error("invalid_reference");
+    for(const [index,r] of refs.entries()){
+      const fail=(reason,code="invalid_reference")=>{throw oracleV03ReferenceError(code,reason,key,index,r?.id)};
+      if(!r||typeof r.id!=="string")fail("invalid_id_type");
+      if(!ORACLE_V03_CATALOG.has(r.id))fail("unknown_catalog_id");
+      if(!byId.has(r.id))fail("material_not_in_supplied_knowledge");
+      if(seen.has(r.id))fail("duplicate_id_in_collection");
+      if(typeof r.aspect!=="string"||!r.aspect.trim())fail("empty_aspect");
+      if(r.aspect.length>800)fail("aspect_too_long");
+      if(/https?:\/\//iu.test(r.aspect))fail("model_generated_aspect_url");
+      if(typeof r.evidence!=="string")fail("invalid_evidence_type");
       const quote=oracleV03Normalize(r.evidence);
-      if(quote.length<20||quote.length>1200||!byId.get(r.id).some(t=>oracleV03Normalize(t).includes(quote)))throw Error("reference_evidence_mismatch");
+      if(quote.length<20||quote.length>1200)fail("evidence_length","reference_evidence_mismatch");
+      if(!byId.get(r.id).some(t=>oracleV03Normalize(t).includes(quote)))fail("evidence_not_found","reference_evidence_mismatch");
       seen.add(r.id);
     }
   }
@@ -9072,6 +9093,7 @@ const ORACLE_V03_COMMON_PROCEDURE_RULES=[
   "Не вважай сам факт наявності пошукового збігу доказом релевантності. Не використовуй невідомі ідентифікатори як встановлені джерела.",
   "Якщо наданих знань недостатньо для розуміння предмета, прямо поясни: недостатньо розуміння; ти лише інтерфейс Моделі середовища. Познач межу висновку і надай фактично опрацьовані релевантні матеріали, якщо вони є.",
   "У sources вкажи матеріали, на яких безпосередньо ґрунтується відповідь; у further_reading — матеріали для поглибленого вивчення. Для кожного вкажи ідентифікатор, конкретний аспект і дослівний доказовий фрагмент наданого тексту (20–1200 символів). Не вигадуй URL і не пиши URL у відповіді чи описі аспекту. Ідентифікатори без доказового фрагмента не допускаються. Невстановлена стаття Атласу не є ідентифікованим джерелом.",
+  "Для sources і further_reading використовуй виключно точні ідентифікатори зі списку allowed_reference_ids. Не посилайся на статті, лише згадані у тексті іншого джерела, якщо їх власного тексту не надано. Кожен ідентифікатор може бути лише один раз у кожній колекції; кілька аспектів одного джерела об'єднуй. Aspect має бути непорожнім, до 800 символів, без URL. Доказовий фрагмент копіюй з наданого тексту, не виправляй його правопис. За відсутності придатних джерел залиш відповідну колекцію порожньою та обмеж висновки.",
   "Відповідь українською, якщо співрозмовник не просить іншу мову. Використовуй погоджене написання проект, проектування, проектний через е."
 ].join("\n");
 function oracleV03MakeModel(env,calls,fetcher=fetch){
@@ -9093,13 +9115,13 @@ function oracleV03MakeModel(env,calls,fetcher=fetch){
   };
 }
 async function oracleV03Generate(input,knowledge,model){
-  const result=await model("generation","Перша процедура: встанови предмет запиту, аналітично опрацюй надані знання та сформуй відповідь і предметну навігацію. Якщо доказів бракує, встанови understanding=limited. Не додавай стратегічних завдань.",{input,knowledge},ORACLE_V03_ANSWER_SCHEMA);
+  const result=await model("generation","Перша процедура: встанови предмет запиту, аналітично опрацюй надані знання та сформуй відповідь і предметну навігацію. Якщо доказів бракує, встанови understanding=limited. Не додавай стратегічних завдань.",{input,knowledge,allowed_reference_ids:oracleV03ReferenceIds(knowledge)},ORACLE_V03_ANSWER_SCHEMA);
   // Control receives the exact generated result even if its references need correction.
   if(!result||typeof result.answer!=="string"||!result.answer.trim()||result.answer.length>30000)throw Error("generation_invalid_answer");
   return result;
 }
 async function oracleV03Control(input,knowledge,draft,model){
-  const checked=await model("control","Друга процедура: перевір точну сформовану відповідь, всі її висновки, контекст, логічні відношення, авторський статус і посилання за тією самою методологією та наданими знаннями. decision=accept лише якщо відповідає усім критеріям, result тоді має бути дослівно тотожний draft. decision=correct — цільово виправ помилкове міркування та залежні висновки в result; decision=limit — обмеж висновок, прямо познач недостатність розуміння, result.understanding=limited. Не запускай новий цикл і не додавай неперевірених джерел. issues — короткі змістові причини рішення.",{input,knowledge,draft},ORACLE_V03_CONTROL_SCHEMA);
+  const checked=await model("control","Друга процедура: перевір точну сформовану відповідь, всі її висновки, контекст, логічні відношення, авторський статус і посилання за тією самою методологією та наданими знаннями. decision=accept лише якщо відповідає усім критеріям, result тоді має бути дослівно тотожний draft. decision=correct — цільово виправ помилкове міркування та залежні висновки в result; decision=limit — обмеж висновок, прямо познач недостатність розуміння, result.understanding=limited. Не запускай новий цикл і не додавай неперевірених джерел. issues — короткі змістові причини рішення.",{input,knowledge,draft,allowed_reference_ids:oracleV03ReferenceIds(knowledge),draft_validation:oracleV03DraftValidation(draft,knowledge)},ORACLE_V03_CONTROL_SCHEMA);
   if(!checked||!["accept","correct","limit"].includes(checked.decision)||!Array.isArray(checked.issues)||checked.issues.some(x=>typeof x!=="string"))throw Error("control_invalid_result");
   const result=oracleV03ValidateAnswer(checked.result,knowledge);
   if(checked.decision==="accept"&&JSON.stringify(result)!==JSON.stringify(draft))throw Error("control_accept_changed_draft");
@@ -9113,15 +9135,17 @@ function oracleV03ResolveReferences(result){
 }
 async function oracleV03ProcedureCycle(env,input,services={}){
   const calls=[],started=Date.now();
+  let referenceContext=null;
   try{
     const normalized=oracleV03Input(input);
     const retrieval=services.retrieval||oracleV03CreateRetrieval(env,services.fetcher||fetch);
     const knowledge=await oracleV03PrepareKnowledge(retrieval,normalized);
     const model=services.model||oracleV03MakeModel(env,calls,services.fetcher||fetch);
     const draft=await oracleV03Generate(normalized,knowledge,model);
+    referenceContext={allowed_reference_ids:oracleV03ReferenceIds(knowledge),draft_validation:oracleV03DraftValidation(draft,knowledge),full_ids:knowledge.materials.map(x=>x.id),excerpt_count:knowledge.excerpts.length};
     const controlled=await oracleV03Control(normalized,knowledge,draft,model);
     return {ok:true,...oracleV03ResolveReferences(controlled.result),control:{decision:controlled.decision,issues:controlled.issues},diagnostics:{calls,knowledge:{query_count:knowledge.query_count,full_ids:knowledge.materials.map(x=>x.id),excerpt_count:knowledge.excerpts.length,unknown_ids:knowledge.unknown_ids,omitted_materials:knowledge.omitted_materials},duration_ms:Date.now()-started}};
-  }catch(e){return {ok:false,answer:"Не вдалося завершити формування та змістовий контроль відповіді. Неперевірену відповідь не надаю.",error:String(e.message||e).slice(0,160),diagnostics:{calls,duration_ms:Date.now()-started}}}
+  }catch(e){return {ok:false,answer:"Не вдалося завершити формування та змістовий контроль відповіді. Неперевірену відповідь не надаю.",error:String(e.message||e).slice(0,160),diagnostics:{calls,reference_context:referenceContext,reference_detail:e.reference_detail||null,duration_ms:Date.now()-started}}}
 }
 async function oracleV03ProcedureSmoke(){
   const checks=[];
@@ -9135,6 +9159,10 @@ async function oracleV03ProcedureSmoke(){
   await test("invented_source_rejected",()=>rejects(()=>oracleV03ValidateAnswer({...good,sources:[{...good.sources[0],id:"МС-029"}]},knowledge),"invalid_reference"));
   await test("fabricated_evidence_rejected",()=>rejects(()=>oracleV03ValidateAnswer({...good,sources:[{...good.sources[0],evidence:"Довільний неіснуючий фрагмент тексту."}]},knowledge),"reference_evidence_mismatch"));
   await test("model_link_rejected",()=>rejects(()=>oracleV03ValidateAnswer({...good,answer:"https://example.org"},knowledge),"model_generated_link"));
+  await test("diagnoses_duplicate_reference",()=>{const r=oracleV03DraftValidation({...good,sources:[good.sources[0],good.sources[0]]},knowledge);return !r.ok&&r.reference_detail?.reason==="duplicate_id_in_collection"&&r.reference_detail?.index===1});
+  await test("diagnoses_unread_catalog_material",()=>{const r=oracleV03DraftValidation({...good,sources:[{...good.sources[0],id:"МС-029"}]},knowledge);return !r.ok&&r.reference_detail?.reason==="material_not_in_supplied_knowledge"&&r.reference_detail?.id==="МС-029"});
+  await test("diagnoses_aspect_and_evidence",()=>{const a=oracleV03DraftValidation({...good,sources:[{...good.sources[0],aspect:""}]},knowledge),b=oracleV03DraftValidation({...good,sources:[{...good.sources[0],evidence:"Вигаданий доказовий фрагмент."}]},knowledge);return a.reference_detail?.reason==="empty_aspect"&&b.reference_detail?.reason==="evidence_not_found"});
+  await test("control_receives_reference_constraints",async()=>{const bad={...good,sources:[{...good.sources[0],id:"МС-029"}]};let received=false;await oracleV03Control({},knowledge,bad,async(p,t,i)=>{received=i.draft===bad&&i.allowed_reference_ids.join(",")==="МС-022"&&i.draft_validation.reference_detail?.reason==="material_not_in_supplied_knowledge";return {decision:"correct",issues:["Виправлено джерело"],result:good}});return received});
   await test("control_receives_exact_draft_and_knowledge",async()=>{let exact=false;const r=await oracleV03Control({question:"q",history:[]},knowledge,good,async(p,t,i)=>{exact=i.draft===good&&i.knowledge===knowledge;return {decision:"accept",issues:[],result:good}});return exact&&r.result===good});
   await test("accept_cannot_change_answer",()=>rejects(()=>oracleV03Control({},knowledge,good,async()=>({decision:"accept",issues:[],result:{...good,answer:"Змінено."}})),"control_accept_changed_draft"));
   await test("targeted_correction_allowed",async()=>{const r=await oracleV03Control({},knowledge,good,async()=>({decision:"correct",issues:["Виправлення"],result:{...good,answer:"Виправлено."}}));return r.result.answer==="Виправлено."});
@@ -9147,4 +9175,4 @@ async function oracleV03ProcedureSmoke(){
   await test("history_is_plain_dialogue",()=>{const r=oracleV03Input({question:"Далі?",history:[{role:"assistant",content:"Раніше",strategic_state:{}}],strategic_task:{}});return r.history[0].content==="Раніше"&&!Object.hasOwn(r.history[0],"strategic_state")&&!Object.hasOwn(r,"strategic_task")});
   return {ok:checks.every(x=>x.passed),passed:checks.filter(x=>x.passed).length,total:checks.length,checks};
 }
-const ORACLE_V03_PROCEDURES_TEST_HTML='<!doctype html><html lang="uk"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Оракул 0.3 — процедури</title><style>body{font:16px system-ui;max-width:900px;margin:40px auto;padding:16px}input,textarea,button{font:inherit;padding:10px;margin:6px 0}input,textarea{width:90%}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#eee;padding:16px}</style><h1>Оракул 0.3 — контроль процедур</h1><form id="f"><label>ORACLE_TEST_TOKEN<br><input id="t" type="password" required autocomplete="off"></label><br><label>Запит для реального тесту<br><textarea id="q" rows="3">Поясни роль екологічного каркаса в Моделі середовища на основі МС-022.</textarea></label><br><button type="submit" id="b">14 програмних перевірок</button> <button type="button" id="live">Реальний тест (2 виклики моделі)</button></form><pre id="r"></pre><script>const f=document.getElementById("f"),t=document.getElementById("t"),q=document.getElementById("q"),b=document.getElementById("b"),live=document.getElementById("live"),r=document.getElementById("r");async function run(mode){if(!t.value.trim()){t.focus();return}b.disabled=live.disabled=true;r.textContent="Перевірка…";try{const x=await fetch(location.pathname,{method:"POST",headers:{Authorization:"Bearer "+t.value.trim(),"Content-Type":"application/json"},body:JSON.stringify({mode,question:q.value,history:[]}),credentials:"omit",cache:"no-store",redirect:"error"});r.textContent=JSON.stringify(await x.json(),null,2)}catch(e){r.textContent=String(e.message)}finally{b.disabled=live.disabled=false}}f.onsubmit=e=>{e.preventDefault();run("smoke")};live.onclick=()=>run("live");</script></html>';
+const ORACLE_V03_PROCEDURES_TEST_HTML='<!doctype html><html lang="uk"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Оракул 0.3 — процедури</title><style>body{font:16px system-ui;max-width:900px;margin:40px auto;padding:16px}input,textarea,button{font:inherit;padding:10px;margin:6px 0}input,textarea{width:90%}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#eee;padding:16px}</style><h1>Оракул 0.3 — контроль процедур</h1><form id="f"><label>ORACLE_TEST_TOKEN<br><input id="t" type="password" required autocomplete="off"></label><br><label>Запит для реального тесту<br><textarea id="q" rows="3">Поясни роль екологічного каркаса в Моделі середовища на основі МС-022.</textarea></label><br><button type="submit" id="b">18 програмних перевірок</button> <button type="button" id="live">Реальний тест (2 виклики моделі)</button></form><pre id="r"></pre><script>const f=document.getElementById("f"),t=document.getElementById("t"),q=document.getElementById("q"),b=document.getElementById("b"),live=document.getElementById("live"),r=document.getElementById("r");async function run(mode){if(!t.value.trim()){t.focus();return}b.disabled=live.disabled=true;r.textContent="Перевірка…";try{const x=await fetch(location.pathname,{method:"POST",headers:{Authorization:"Bearer "+t.value.trim(),"Content-Type":"application/json"},body:JSON.stringify({mode,question:q.value,history:[]}),credentials:"omit",cache:"no-store",redirect:"error"});r.textContent=JSON.stringify(await x.json(),null,2)}catch(e){r.textContent=String(e.message)}finally{b.disabled=live.disabled=false}}f.onsubmit=e=>{e.preventDefault();run("smoke")};live.onclick=()=>run("live");</script></html>';
