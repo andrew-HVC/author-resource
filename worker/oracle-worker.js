@@ -8845,13 +8845,15 @@ async function handleCorpusV03Test(request,env) {
   const [a,b]=await Promise.all([hashHex(secret),hashHex(provided)]);
   let diff=0;for(let i=0;i<a.length;i++)diff|=a.charCodeAt(i)^b.charCodeAt(i);
   if(diff)return reply({error:"Unauthorized"},401);
-  if(env.ORACLE_VECTOR_STORE_ID!==CORPUS_V03_TEST_STORE||!env.OPENAI_API_KEY)return reply({error:"Experimental vector store binding or API key is not configured"},409);
+  if(!env.OPENAI_API_KEY)return reply({error:"Experimental vector store binding or API key is not configured"},409);
   let body;try{const raw=await request.text();if(raw.length>16000)return reply({error:"Request too large"},413);body=JSON.parse(raw)}catch{return reply({error:"Invalid JSON"},400)}
   if(url.pathname==="/test/procedures-v03"){
     if(body?.mode==="smoke")return reply(await oracleV03ProcedureSmoke());
     if(body?.mode==="integration")return reply(await oracleV03IntegrationSmoke());
     if(body?.mode==="materials")return reply(await oracleV03MaterialSmoke());
     if(body?.mode==="continuity")return reply(await oracleV03ContinuitySmoke());
+    if(body?.mode==="config")return reply(await oracleV03ConfigSmoke());
+    if(body?.mode==="config-live"){try{const config=await oracleV03LoadConfig(env);return reply(await oracleV03VerifyConfigInventory(env,config));}catch(e){return reply({ok:false,error:String(e.message||e).slice(0,160)},409);}}
     if(body?.mode==="live")return reply(await oracleV03ProcedureCycle(env,body));
     return reply({error:"Invalid mode"},400);
   }
@@ -8860,7 +8862,8 @@ async function handleCorpusV03Test(request,env) {
     try{return reply(await oracleV03RetrievalSmoke(env))}catch(e){return reply({error:String(e.message||e).slice(0,200)},502)}
   }
   if(!body||!["summary","names"].includes(body.mode))return reply({error:"Invalid mode"},400);
-  const base="/vector_stores/"+encodeURIComponent(CORPUS_V03_TEST_STORE);
+  let config;try{config=await oracleV03LoadConfig(env);}catch(e){return reply({ok:false,error:String(e.message||e).slice(0,160)},409);}
+  const base="/vector_stores/"+encodeURIComponent(config.store);
   const api=async(path,method="GET",payload=null)=>{
     const response=await fetch("https://api.openai.com/v1"+path,{method,headers:{Authorization:"Bearer "+env.OPENAI_API_KEY,"Content-Type":"application/json","OpenAI-Beta":"assistants=v2"},...(payload?{body:JSON.stringify(payload)}:{})});
     if(!response.ok)throw Error("OpenAI HTTP "+response.status+" ("+method+" "+path.split("?")[0]+")");
@@ -8888,7 +8891,7 @@ async function handleCorpusV03Test(request,env) {
       return reply({files:results});
     }
     const store=await api(base),counts=store.file_counts||{};
-    const checks={correct_store:store.id===CORPUS_V03_TEST_STORE,expected_count:counts.total===105&&files.length===105,indexing_complete:store.status==="completed"&&counts.completed===105&&counts.failed===0&&counts.in_progress===0&&counts.cancelled===0&&files.every(x=>x.status==="completed"),semantic_search:false,address_read:false};
+    const checks={correct_store:store.id===config.store,expected_count:counts.total===config.byFile.size&&files.length===config.byFile.size&&files.every(x=>config.byFile.has(x.id)),indexing_complete:store.status==="completed"&&counts.completed===config.byFile.size&&counts.failed===0&&counts.in_progress===0&&counts.cancelled===0&&files.every(x=>x.status==="completed"),semantic_search:false,address_read:false};
     let search=[],address_sample=null;
     if(checks.correct_store&&checks.indexing_complete){
       const s=await api(base+"/search","POST",{query:"МС-022 Екологічний каркас території",max_num_results:5});
@@ -8923,8 +8926,8 @@ function oracleV03AtlasEntries(text, expected){
   }
   return entries;
 }
-function oracleV03CreateRetrieval(env,fetcher=fetch){
-  if(env.ORACLE_VECTOR_STORE_ID!==CORPUS_V03_TEST_STORE||!env.OPENAI_API_KEY)throw Error("corpus_binding_mismatch");
+function oracleV03CreateRetrieval(env,fetcher=fetch,config=oracleV03FixtureConfig()){
+  if(env.ORACLE_VECTOR_STORE_ID!==config.store||!env.OPENAI_API_KEY)throw Error("corpus_binding_mismatch");
   const base="/vector_stores/"+encodeURIComponent(env.ORACLE_VECTOR_STORE_ID);
   const fileCache=new Map();
   const request=async(path,method="GET",body)=>{
@@ -8933,7 +8936,7 @@ function oracleV03CreateRetrieval(env,fetcher=fetch){
     return r.json();
   };
   const parsedFile=async(file_id)=>{
-    if(!ORACLE_V03_BY_FILE.has(file_id))throw Error("unknown_file");
+    if(!config.byFile.has(file_id))throw Error("unknown_file");
     if(!fileCache.has(file_id))fileCache.set(file_id,(async()=>{
       const page=await request(base+"/files/"+encodeURIComponent(file_id)+"/content");
       // API currently returns one complete content page; never report partial content as complete.
@@ -8946,10 +8949,10 @@ function oracleV03CreateRetrieval(env,fetcher=fetch){
     try{return await fileCache.get(file_id)}catch(e){fileCache.delete(file_id);throw e}
   };
   const address=async(id)=>{
-    const material=ORACLE_V03_CATALOG.get(id);
+    const material=config.catalog.get(id);
     if(!material)throw Error("unknown_material");
     const file=await parsedFile(material.file_id);
-    const text=material.volume?oracleV03AtlasEntries(file.text,ORACLE_V03_BY_FILE.get(material.file_id).map(x=>x.id)).get(id):file.text;
+    const text=material.volume?oracleV03AtlasEntries(file.text,config.byFile.get(material.file_id).map(x=>x.id)).get(id):file.text;
     return {material_id:id,title:material.title,file_id:material.file_id,filename:material.filename,scope:material.volume?"atlas_entry":"file",public_url:material.public_url,text,source_blocks:file.blocks,complete_parsed_content:true};
   };
   const semantic=async(query,{limit=12}={})=>{
@@ -8958,7 +8961,7 @@ function oracleV03CreateRetrieval(env,fetcher=fetch){
     if(!Array.isArray(result.data))throw Error("invalid_search_result");
     const hits=[],seen=new Set();
     for(const hit of result.data){
-      const materials=ORACLE_V03_BY_FILE.get(hit.file_id);
+      const materials=config.byFile.get(hit.file_id);
       if(!materials)throw Error("uncatalogued_search_file");
       if(!Array.isArray(hit.content)||!Number.isFinite(hit.score))throw Error("invalid_search_hit");
       for(const part of hit.content){
@@ -8972,21 +8975,21 @@ function oracleV03CreateRetrieval(env,fetcher=fetch){
     }
     return {query,hits,has_more:result.has_more===true};
   };
-  return {address,semantic,lookup:id=>ORACLE_V03_CATALOG.get(id)||null};
+  return {address,semantic,lookup:id=>config.catalog.get(id)||null,config};
 }
 async function oracleV03RetrievalSmoke(env){
   const checks=[];
   const test=async(name,fn)=>{try{const detail=await fn();checks.push({name,passed:detail===true||Boolean(detail?.ok),...(detail&&typeof detail==="object"?{detail}:{} )})}catch(e){checks.push({name,passed:false,error:String(e.message||e).slice(0,200)})}};
   const reject=async(fn,code)=>{try{await fn();return false}catch(e){return e.message===code}};
-  const retrieval=oracleV03CreateRetrieval(env);
-  await test("catalog_185_materials_105_files",()=>ORACLE_V03_CATALOG.size===185&&ORACLE_V03_BY_FILE.size===105);
+  const config=await oracleV03LoadConfig(env),retrieval=oracleV03CreateRetrieval(env,fetch,config);
+  await test("catalog_matches_active_manifest",()=>config.catalog.size===config.revisions.material_count&&config.byFile.size===config.revisions.file_count);
   await test("unknown_id_rejected",()=>reject(()=>retrieval.address("МС-999"),"unknown_material"));
-  await test("incorrect_binding_rejected",()=>reject(()=>oracleV03CreateRetrieval({...env,ORACLE_VECTOR_STORE_ID:"vs-invalid"}),"corpus_binding_mismatch"));
+  await test("incorrect_binding_rejected",()=>reject(()=>oracleV03CreateRetrieval({...env,ORACLE_VECTOR_STORE_ID:"vs-invalid"},fetch,config),"corpus_binding_mismatch"));
   await test("atlas_boundary_selection",()=>oracleV03AtlasEntries("АТ-001 — A\nAlpha\nАТ-002 — B\nBeta",["АТ-001","АТ-002"]).get("АТ-001")==="АТ-001 — A\nAlpha");
   await test("atlas_missing_boundary_rejected",()=>reject(()=>oracleV03AtlasEntries("АТ-001 — A\nAlpha",["АТ-001","АТ-002"]),"atlas_boundaries_unverified"));
-  await test("partial_content_rejected",()=>{const fake=oracleV03CreateRetrieval(env,async()=>({ok:true,json:async()=>({data:[{type:"text",text:"partial"}],has_more:true,next_page:"next"})}));return reject(()=>fake.address("МС-022"),"content_pagination_unverified")});
-  await test("unknown_search_source_rejected",()=>{const fake=oracleV03CreateRetrieval(env,async()=>({ok:true,json:async()=>({data:[{file_id:"file-unknown",score:1,content:[{type:"text",text:"x"}]}]})}));return reject(()=>fake.semantic("тест"),"uncatalogued_search_file")});
-  await test("exact_address_MS022",async()=>{const a=await retrieval.address("МС-022");return {ok:a.file_id===ORACLE_V03_CATALOG.get("МС-022").file_id&&a.text.length>500&&a.complete_parsed_content,characters:a.text.length,blocks:a.source_blocks,heading:a.text.slice(0,120)}});
+  await test("partial_content_rejected",()=>{const fake=oracleV03CreateRetrieval(env,async()=>({ok:true,json:async()=>({data:[{type:"text",text:"partial"}],has_more:true,next_page:"next"})}),config);return reject(()=>fake.address("МС-022"),"content_pagination_unverified")});
+  await test("unknown_search_source_rejected",()=>{const fake=oracleV03CreateRetrieval(env,async()=>({ok:true,json:async()=>({data:[{file_id:"file-unknown",score:1,content:[{type:"text",text:"x"}]}]})}),config);return reject(()=>fake.semantic("тест"),"uncatalogued_search_file")});
+  await test("exact_address_MS022",async()=>{const a=await retrieval.address("МС-022");return {ok:a.file_id===config.catalog.get("МС-022").file_id&&a.text.length>500&&a.complete_parsed_content,characters:a.text.length,blocks:a.source_blocks,heading:a.text.slice(0,120)}});
   await test("exact_address_MS053",async()=>{const a=await retrieval.address("МС-053");return {ok:a.filename.includes("03.12.2026")&&a.text.length>500,characters:a.text.length,heading:a.text.slice(0,120)}});
   for(const id of ["АТ-001","АТ-047","АТ-048","АТ-185"])await test("address_"+id,async()=>{const a=await retrieval.address(id);return {ok:a.text.startsWith(id)&&a.text.length>100,characters:a.text.length,heading:a.text.split("\n")[0]}});
   await test("semantic_MS022",async()=>{const s=await retrieval.semantic("МС-022 Екологічний каркас території",{limit:8});return {ok:s.hits.some(h=>h.material_id==="МС-022"),hits:s.hits.map(({material_id,filename,score})=>({material_id,filename,score}))}});
@@ -9033,6 +9036,8 @@ const ORACLE_V03_CONTEXT_SAFETY_CHARS=360000;
 const ORACLE_V03_MAX_TOOL_ROUNDS=4;
 function oracleV03CreateKnowledgeSession(retrieval,{budget=ORACLE_V03_CONTEXT_SAFETY_CHARS}={}){
   const knowledge={materials:[],excerpts:[],unknown_ids:[],omitted_materials:[],material_sizes:[],ranked_ids:[],query_count:0,access_log:[],limitations:[]};
+  const config=retrieval.config||oracleV03FixtureConfig();
+  Object.defineProperty(knowledge,"catalog",{value:config.catalog,enumerable:false});
   let chars=0;
   const size=(id,n,full)=>{const x=knowledge.material_sizes.find(m=>m.id===id);if(x){x.characters=n;x.full=full}else knowledge.material_sizes.push({id,characters:n,full})};
   const limit=(code,id=null)=>{if(!knowledge.limitations.some(x=>x.code===code&&x.id===id))knowledge.limitations.push({code,id});return {ok:false,code,id}};
@@ -9068,7 +9073,7 @@ function oracleV03CreateKnowledgeSession(retrieval,{budget=ORACLE_V03_CONTEXT_SA
       if(h.material_id||h.scope!=="atlas_volume"||atlasFiles.has(h.file_id))continue;
       atlasFiles.add(h.file_id);
       try{
-        const entries=await Promise.all((ORACLE_V03_BY_FILE.get(h.file_id)||[]).map(m=>retrieval.address(m.id)));
+        const entries=await Promise.all((config.byFile.get(h.file_id)||[]).map(m=>retrieval.address(m.id)));
         for(const hit of hits.filter(x=>x.file_id===h.file_id)){
           const snippet=oracleV03Normalize(hit.text);
           const matches=entries.filter(e=>snippet.length>=40&&oracleV03Normalize(e.text).includes(snippet));
@@ -9080,7 +9085,7 @@ function oracleV03CreateKnowledgeSession(retrieval,{budget=ORACLE_V03_CONTEXT_SA
     for(const h of hits){
       const id=h.material_id||atlasMatch.get(h)||null;
       if(id&&!knowledge.ranked_ids.includes(id))knowledge.ranked_ids.push(id);
-      const candidates=id?[ORACLE_V03_CATALOG.get(id)].filter(Boolean):(ORACLE_V03_BY_FILE.get(h.file_id)||[]);
+      const candidates=id?[config.catalog.get(id)].filter(Boolean):(config.byFile.get(h.file_id)||[]);
       matches.push({id,filename:h.filename||null,score:h.score??null,candidates:candidates.map(x=>({id:x.id,title:x.title}))});
       if(id&&knowledge.materials.some(x=>x.id===id))continue;
       const old=knowledge.excerpts.findIndex(x=>x.id===id&&x.text===h.text&&x.filename===h.filename);
@@ -9129,7 +9134,7 @@ function oracleV03EvidenceIndex(knowledge){
   return index;
 }
 function oracleV03ReferenceIds(knowledge){
-  return [...new Set([...knowledge.materials.map(x=>x.id),...knowledge.excerpts.map(x=>x.id)].filter(id=>typeof id==="string"&&ORACLE_V03_CATALOG.has(id)))];
+  return [...new Set([...knowledge.materials.map(x=>x.id),...knowledge.excerpts.map(x=>x.id)].filter(id=>typeof id==="string"&&(knowledge.catalog||ORACLE_V03_CATALOG).has(id)))];
 }
 function oracleV03ReferenceError(code,reason,collection,index,id){
   const e=Error(code);
@@ -9152,7 +9157,7 @@ function oracleV03ValidateAnswer(value,knowledge){
     for(const [index,r] of refs.entries()){
       const fail=(reason,code="invalid_reference")=>{throw oracleV03ReferenceError(code,reason,key,index,r?.id)};
       if(!r||typeof r.id!=="string")fail("invalid_id_type");
-      if(!ORACLE_V03_CATALOG.has(r.id))fail("unknown_catalog_id");
+      if(!(knowledge.catalog||ORACLE_V03_CATALOG).has(r.id))fail("unknown_catalog_id");
       if(!byId.has(r.id))fail("material_not_in_supplied_knowledge");
       if(seen.has(r.id))fail("duplicate_id_in_collection");
       if(typeof r.aspect!=="string"||!r.aspect.trim())fail("empty_aspect");
@@ -9183,10 +9188,10 @@ const ORACLE_V03_RETRIEVAL_TOOLS=[
   {type:"function",name:"read_material",description:"Read the complete parsed text of an identified author material. Use when its contents or relations are needed, especially for synthesis. Returns lossless numbered evidence blocks or a technical limitation.",strict:true,parameters:oracleV03Obj({id:oracleV03String})},
   {type:"function",name:"search_corpus",description:"Search the author corpus for relevant materials using a focused question or subject. Results identify candidate materials and actual excerpts.",strict:true,parameters:oracleV03Obj({query:oracleV03String})}
 ];
-function oracleV03MakeModel(env,calls,fetcher=fetch){
+function oracleV03MakeModel(env,calls,fetcher=fetch,config=oracleV03FixtureConfig()){
   return async(phase,task,input,schema,session=null)=>{
     let conversation=[{role:"user",content:JSON.stringify(input)}];
-    const instructions=ORACLE_V03_METHODOLOGY+"\n"+ORACLE_V03_COMMON_PROCEDURE_RULES+"\n"+task;
+    const instructions=config.methodology+"\n"+ORACLE_V03_COMMON_PROCEDURE_RULES+"\n"+task;
     for(let round=0;round<=ORACLE_V03_MAX_TOOL_ROUNDS;round++){
       const started=Date.now(),row={phase,round:round+1,status:"attempted",http_status:null,usage:null,duration_ms:0};calls.push(row);
       const allowTools=Boolean(session)&&round<ORACLE_V03_MAX_TOOL_ROUNDS;
@@ -9213,7 +9218,7 @@ function oracleV03MakeModel(env,calls,fetcher=fetch){
       if(req.name==="read_material"&&args&&Object.keys(args).length===1)result=await session.read(args.id,phase);
       else if(req.name==="search_corpus"&&args&&Object.keys(args).length===1)result=await session.search(args.query,phase);
       else result={ok:false,code:"invalid_retrieval_tool_request"};
-      row.retrieval={operation:req.name,status:result.ok?"completed":result.code,id:req.name==="read_material"&&ORACLE_V03_CATALOG.has(args?.id)?args.id:null};
+      row.retrieval={operation:req.name,status:result.ok?"completed":result.code,id:req.name==="read_material"&&config.catalog.has(args?.id)?args.id:null};
       // Preserve all response items (including encrypted reasoning) for stateless continuation.
       conversation.push(...output,{type:"function_call_output",call_id:req.call_id,output:JSON.stringify(result)});
     }
@@ -9236,23 +9241,24 @@ async function oracleV03Control(input,knowledge,draft,model,session=null){
   if(checked.decision!=="accept"&&!checked.issues.some(x=>x.trim()))throw Error("control_missing_reason");
   return checked;
 }
-function oracleV03ResolveReferences(result){
-  const resolve=refs=>refs.map(r=>{const m=ORACLE_V03_CATALOG.get(r.id);if(!m)throw Error("unknown_material");return {id:m.id,title:m.title,aspect:r.aspect,url:oracleV03MaterialUrl(m.id)}});
+function oracleV03ResolveReferences(result,config=oracleV03FixtureConfig()){
+  const resolve=refs=>refs.map(r=>{const m=config.catalog.get(r.id);if(!m)throw Error("unknown_material");return {id:m.id,title:m.title,aspect:r.aspect,url:oracleV03MaterialUrl(m.id,config.catalog)}});
   return {answer:projectSpelling(result.answer),understanding:result.understanding,sources:resolve(result.sources),further_reading:resolve(result.further_reading)};
 }
 async function oracleV03ProcedureCycle(env,input,services={}){
   const calls=[],started=Date.now();
-  let referenceContext=null,activeSession=null;
+  let referenceContext=null,activeSession=null,config=null;
   try{
     const normalized=oracleV03Input(input);
-    const retrieval=services.retrieval||oracleV03CreateRetrieval(env,services.fetcher||fetch);
+    config=services.config||(services.retrieval&&services.model?oracleV03FixtureConfig():await oracleV03LoadConfig(env));
+    const retrieval=services.retrieval||oracleV03CreateRetrieval(env,services.fetcher||fetch,config);
     const session=await oracleV03PrepareKnowledge(retrieval,normalized),knowledge=session.knowledge;activeSession=session;
-    const model=services.model||oracleV03MakeModel(env,calls,services.fetcher||fetch);
+    const model=services.model||oracleV03MakeModel(env,calls,services.fetcher||fetch,config);
     const draft=await oracleV03Generate(normalized,knowledge,model,session);
     referenceContext={allowed_reference_ids:oracleV03ReferenceIds(knowledge),draft_validation:oracleV03DraftValidation(draft,knowledge),full_ids:knowledge.materials.map(x=>x.id),excerpt_count:knowledge.excerpts.length,material_sizes:knowledge.material_sizes,omitted_materials:knowledge.omitted_materials};
     const controlled=await oracleV03Control(normalized,knowledge,draft,model,session);
-    return {ok:true,...oracleV03ResolveReferences(controlled.result),control:{decision:controlled.decision,issues:controlled.issues},diagnostics:{calls,knowledge:{query_count:knowledge.query_count,full_ids:knowledge.materials.map(x=>x.id),excerpt_count:knowledge.excerpts.length,unknown_ids:knowledge.unknown_ids,omitted_materials:knowledge.omitted_materials,material_sizes:knowledge.material_sizes,access_log:knowledge.access_log,limitations:knowledge.limitations,capacity:session.capacity()},duration_ms:Date.now()-started}};
-  }catch(e){return {ok:false,answer:"Не вдалося завершити формування та змістовий контроль відповіді. Неперевірену відповідь не надаю.",error:String(e.message||e).slice(0,160),diagnostics:{calls,reference_context:referenceContext,reference_detail:e.reference_detail||null,access_log:activeSession?.knowledge.access_log||[],limitations:activeSession?.knowledge.limitations||[],duration_ms:Date.now()-started}}}
+    return {ok:true,...oracleV03ResolveReferences(controlled.result,config),control:{decision:controlled.decision,issues:controlled.issues},diagnostics:{configuration:config?.revisions||null,calls,knowledge:{query_count:knowledge.query_count,full_ids:knowledge.materials.map(x=>x.id),excerpt_count:knowledge.excerpts.length,unknown_ids:knowledge.unknown_ids,omitted_materials:knowledge.omitted_materials,material_sizes:knowledge.material_sizes,access_log:knowledge.access_log,limitations:knowledge.limitations,capacity:session.capacity()},duration_ms:Date.now()-started}};
+  }catch(e){return {ok:false,answer:"Не вдалося завершити формування та змістовий контроль відповіді. Неперевірену відповідь не надаю.",error:String(e.message||e).slice(0,160),diagnostics:{configuration:config?.revisions||null,calls,reference_context:referenceContext,reference_detail:e.reference_detail||null,access_log:activeSession?.knowledge.access_log||[],limitations:activeSession?.knowledge.limitations||[],duration_ms:Date.now()-started}}}
 }
 async function oracleV03ProcedureSmoke(){
   const checks=[];
@@ -9295,7 +9301,7 @@ async function oracleV03ProcedureSmoke(){
   await test("history_is_plain_dialogue",()=>{const r=oracleV03Input({question:"Далі?",history:[{role:"assistant",content:"Раніше",strategic_state:{}}],strategic_task:{}});return r.history[0].content==="Раніше"&&!Object.hasOwn(r.history[0],"strategic_state")&&!Object.hasOwn(r,"strategic_task")});
   return {ok:checks.every(x=>x.passed),passed:checks.filter(x=>x.passed).length,total:checks.length,checks};
 }
-const ORACLE_V03_PROCEDURES_TEST_HTML='<!doctype html><html lang="uk"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Оракул 0.3 — процедури</title><style>body{font:16px system-ui;max-width:900px;margin:40px auto;padding:16px}input,textarea,button{font:inherit;padding:10px;margin:6px 0}input,textarea{width:90%}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#eee;padding:16px}</style><h1>Оракул 0.3 — контроль процедур</h1><form id="f"><label>ORACLE_TEST_TOKEN<br><input id="t" type="password" required autocomplete="off"></label><br><label>Запит для реального тесту<br><textarea id="q" rows="3">Поясни роль екологічного каркаса в Моделі середовища на основі МС-022.</textarea></label><br><button type="submit" id="b">30 програмних перевірок</button> <button type="button" id="integration">13 перевірок інтеграції</button> <button type="button" id="materials">13 перевірок посилань</button> <button type="button" id="continuity">13 перевірок континуїтету</button> <button type="button" id="live">Реальний тест (адаптивний доступ)</button></form><pre id="r"></pre><script>const f=document.getElementById("f"),t=document.getElementById("t"),q=document.getElementById("q"),b=document.getElementById("b"),live=document.getElementById("live"),integration=document.getElementById("integration"),materials=document.getElementById("materials"),continuity=document.getElementById("continuity"),r=document.getElementById("r");async function run(mode){if(!t.value.trim()){t.focus();return}b.disabled=live.disabled=integration.disabled=materials.disabled=continuity.disabled=true;r.textContent="Перевірка…";try{const x=await fetch(location.pathname,{method:"POST",headers:{Authorization:"Bearer "+t.value.trim(),"Content-Type":"application/json"},body:JSON.stringify({mode,question:q.value,history:[]}),credentials:"omit",cache:"no-store",redirect:"error"});r.textContent=JSON.stringify(await x.json(),null,2)}catch(e){r.textContent=String(e.message)}finally{b.disabled=live.disabled=integration.disabled=materials.disabled=continuity.disabled=false}}f.onsubmit=e=>{e.preventDefault();run("smoke")};live.onclick=()=>run("live");integration.onclick=()=>run("integration");materials.onclick=()=>run("materials");continuity.onclick=()=>run("continuity");</script></html>';
+const ORACLE_V03_PROCEDURES_TEST_HTML='<!doctype html><html lang="uk"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Оракул 0.3 — процедури</title><style>body{font:16px system-ui;max-width:900px;margin:40px auto;padding:16px}input,textarea,button{font:inherit;padding:10px;margin:6px 0}input,textarea{width:90%}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#eee;padding:16px}</style><h1>Оракул 0.3 — контроль процедур</h1><form id="f"><label>ORACLE_TEST_TOKEN<br><input id="t" type="password" required autocomplete="off"></label><br><label>Запит для реального тесту<br><textarea id="q" rows="3">Поясни роль екологічного каркаса в Моделі середовища на основі МС-022.</textarea></label><br><button type="submit" id="b">30 програмних перевірок</button> <button type="button" id="integration">13 перевірок інтеграції</button> <button type="button" id="materials">13 перевірок посилань</button> <button type="button" id="continuity">13 перевірок континуїтету</button> <button type="button" id="config">12 перевірок конфігурації</button> <button type="button" id="configlive">Перевірити R2 та корпус</button> <button type="button" id="live">Реальний тест (адаптивний доступ)</button></form><pre id="r"></pre><script>const f=document.getElementById("f"),t=document.getElementById("t"),q=document.getElementById("q"),b=document.getElementById("b"),live=document.getElementById("live"),integration=document.getElementById("integration"),materials=document.getElementById("materials"),continuity=document.getElementById("continuity"),config=document.getElementById("config"),configlive=document.getElementById("configlive"),r=document.getElementById("r");async function run(mode){if(!t.value.trim()){t.focus();return}b.disabled=live.disabled=integration.disabled=materials.disabled=continuity.disabled=config.disabled=configlive.disabled=true;r.textContent="Перевірка…";try{const x=await fetch(location.pathname,{method:"POST",headers:{Authorization:"Bearer "+t.value.trim(),"Content-Type":"application/json"},body:JSON.stringify({mode,question:q.value,history:[]}),credentials:"omit",cache:"no-store",redirect:"error"});r.textContent=JSON.stringify(await x.json(),null,2)}catch(e){r.textContent=String(e.message)}finally{b.disabled=live.disabled=integration.disabled=materials.disabled=continuity.disabled=config.disabled=configlive.disabled=false}}f.onsubmit=e=>{e.preventDefault();run("smoke")};live.onclick=()=>run("live");integration.onclick=()=>run("integration");materials.onclick=()=>run("materials");continuity.onclick=()=>run("continuity");config.onclick=()=>run("config");configlive.onclick=()=>run("config-live");</script></html>';
 
 /* 0.3 isolated dialogue transport; no strategic or legacy fallback. */
 async function handleOracleV03Dialogue(request,env,cycle=oracleV03ProcedureCycle){
@@ -9312,7 +9318,7 @@ async function handleOracleV03Dialogue(request,env,cycle=oracleV03ProcedureCycle
   const [a,b]=await Promise.all([hashHex(secret),hashHex(provided)]);
   let diff=0;for(let i=0;i<a.length;i++)diff|=a.charCodeAt(i)^b.charCodeAt(i);
   if(diff)return fail("unauthorized","Тестовий пароль відхилено.",401);
-  if(env.ORACLE_VECTOR_STORE_ID!==CORPUS_V03_TEST_STORE||!env.OPENAI_API_KEY)return fail("experimental_configuration","Експериментальний корпус або API не налаштовано.",409);
+  if(!env.OPENAI_API_KEY||(cycle!==oracleV03ProcedureCycle&&env.ORACLE_VECTOR_STORE_ID!==CORPUS_V03_TEST_STORE))return fail("experimental_configuration","Експериментальний корпус або API не налаштовано.",409);
   // Transport safety only, not a dialogue/context selection rule; never truncate input.
   const maxBytes=8*1024*1024;
   if(Number(request.headers.get("Content-Length"))>maxBytes)return fail("request_too_large","Запит перевищує технічну межу.",413);
@@ -9321,6 +9327,7 @@ async function handleOracleV03Dialogue(request,env,cycle=oracleV03ProcedureCycle
   const diagnostics=body.diagnostics===true;
   try{
     const result=await cycle(env,input);
+    if(result?.ok===false&&String(result.error||"").startsWith("config_"))return reply({ok:false,error:"experimental_configuration",message:"Активна конфігурація R2 не пройшла перевірку. Попередній діалог збережено.",...(diagnostics?{diagnostics:result.diagnostics,configuration_error:result.error}:{})},409);
     if(result?.ok!==true||typeof result.answer!=="string"||!result.answer.trim()||!["accept","correct","limit"].includes(result.control?.decision))
       return reply({ok:false,error:result?.error==="dialogue_context_capacity"?"dialogue_context_capacity":"cycle_failed",message:result?.error==="dialogue_context_capacity"?"Повна історія разом із матеріалами перевищує доступний контекст моделі. Попередній діалог збережено; його не скорочено.":"Не вдалося завершити формування та змістовий контроль відповіді. Неперевірену відповідь не надаю.",...(diagnostics?{diagnostics:result?.diagnostics||null}: {})},result?.error==="dialogue_context_capacity"?413:502);
     return reply({ok:true,answer:result.answer,understanding:result.understanding,sources:result.sources,further_reading:result.further_reading,...(diagnostics?{control:result.control,diagnostics:result.diagnostics}: {})});
@@ -9351,8 +9358,8 @@ async function oracleV03IntegrationSmoke(){
 }
 
 /* 0.3 protected direct article links. Public access policy is not changed. */
-function oracleV03MaterialUrl(id){
-  if(!ORACLE_V03_CATALOG.has(id))throw Error("unknown_material");
+function oracleV03MaterialUrl(id,catalog=ORACLE_V03_CATALOG){
+  if(!catalog.has(id))throw Error("unknown_material");
   return EXPERIMENTAL_ORIGIN+"/material-v03?id="+encodeURIComponent(id);
 }
 function oracleV03EscapeHtml(value){
@@ -9372,10 +9379,9 @@ async function handleOracleV03Material(request,env,retrieval=null){
   const headers={"Content-Type":"text/html; charset=utf-8","Cache-Control":"no-store","X-Content-Type-Options":"nosniff","Referrer-Policy":"no-referrer","X-Robots-Tag":"noindex, nofollow","Content-Security-Policy":"default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"};
   const reply=(title,content,status=200)=>new Response(oracleV03MaterialPage(title,content),{status,headers});
   const id=url.searchParams.get("id")||"";
-  const material=ORACLE_V03_CATALOG.get(id);
-  if(url.searchParams.getAll("id").length!==1||!material)return reply("Матеріал не знайдено","<p>Ідентифікатор відсутній у каталозі.</p>",404);
-  const title=id+" — "+material.title;
-  const login=(message="",status=200)=>reply(title,(message?"<p>"+oracleV03EscapeHtml(message)+"</p>":"")+'<p>Матеріал доступний у захищеному експериментальному контурі.</p><form method="post" action="'+oracleV03EscapeHtml(oracleV03MaterialUrl(id))+'" autocomplete="off"><label>Тестовий пароль<br><input type="password" name="token" required minlength="24" maxlength="512" autocomplete="off"></label><br><button type="submit">Відкрити статтю</button></form>',status);
+  if(url.searchParams.getAll("id").length!==1||!/^(?:РМС-\d{2}|МС-\d{3}|АТ-\d{3}|СМ-\d{3}|АМ-\d{3})$/u.test(id)||retrieval&&!ORACLE_V03_CATALOG.has(id))return reply("Матеріал не знайдено","<p>Ідентифікатор відсутній у каталозі.</p>",404);
+  let title=id;
+  const login=(message="",status=200)=>reply(title,(message?"<p>"+oracleV03EscapeHtml(message)+"</p>":"")+'<p>Матеріал доступний у захищеному експериментальному контурі.</p><form method="post" action="'+oracleV03EscapeHtml(EXPERIMENTAL_ORIGIN+"/material-v03?id="+encodeURIComponent(id))+'" autocomplete="off"><label>Тестовий пароль<br><input type="password" name="token" required minlength="24" maxlength="512" autocomplete="off"></label><br><button type="submit">Відкрити статтю</button></form>',status);
   if(request.method==="GET")return login();
   if(request.method!=="POST")return reply(title,"<p>Метод не підтримується.</p>",405);
   const secret=String(env.ORACLE_TEST_TOKEN||"");
@@ -9391,12 +9397,15 @@ async function handleOracleV03Material(request,env,retrieval=null){
   const [a,b]=await Promise.all([hashHex(secret),hashHex(provided)]);
   let diff=0;for(let i=0;i<a.length;i++)diff|=a.charCodeAt(i)^b.charCodeAt(i);
   if(diff)return login("Тестовий пароль відхилено.",401);
-  if(env.ORACLE_VECTOR_STORE_ID!==CORPUS_V03_TEST_STORE||!env.OPENAI_API_KEY)return reply(title,"<p>Експериментальний корпус або API не налаштовано.</p>",409);
+  if(!env.OPENAI_API_KEY||(retrieval&&env.ORACLE_VECTOR_STORE_ID!==CORPUS_V03_TEST_STORE))return reply(title,"<p>Експериментальний корпус або API не налаштовано.</p>",409);
   try{
-    const article=await (retrieval||oracleV03CreateRetrieval(env)).address(id);
+    const config=retrieval?oracleV03FixtureConfig():await oracleV03LoadConfig(env);
+    const material=config.catalog.get(id);if(!material)return reply("Матеріал не знайдено","<p>Ідентифікатор відсутній у каталозі.</p>",404);
+    title=id+" — "+material.title;
+    const article=await (retrieval||oracleV03CreateRetrieval(env,fetch,config)).address(id);
     if(article?.material_id!==id||article.complete_parsed_content!==true||typeof article.text!=="string"||!article.text.trim())throw Error("invalid_article");
     return reply(title,"<p><small>Текст безпосередньо з корпусу знань Оракула. Відображення текстове: початкове оформлення документа та зображення можуть бути недоступними.</small></p><article>"+oracleV03EscapeHtml(article.text)+"</article>");
-  }catch{return reply(title,"<p>Не вдалося отримати повний текст матеріалу. Частковий текст не видається за повний.</p>",502);}
+  }catch(e){if(String(e.message||"").startsWith("config_"))return reply(title,"<p>Активна конфігурація R2 не пройшла перевірку.</p>",409);return reply(title,"<p>Не вдалося отримати повний текст матеріалу. Частковий текст не видається за повний.</p>",502);}
 }
 async function oracleV03MaterialSmoke(){
   const checks=[],secret="synthetic-test-token-0123456789",env={ORACLE_TEST_TOKEN:secret,OPENAI_API_KEY:"synthetic",ORACLE_VECTOR_STORE_ID:CORPUS_V03_TEST_STORE};
@@ -9407,7 +9416,7 @@ async function oracleV03MaterialSmoke(){
     const address=origin+"/material-v03?id="+encodeURIComponent(id),headers={"Origin":headerOrigin,"Content-Type":"application/x-www-form-urlencoded"};
     return handleOracleV03Material(new Request(address,{method,headers,...(method==="POST"?{body:new URLSearchParams({token:auth}).toString()}:{})}),bindings,service);
   };
-  await test("all_catalog_ids_have_distinct_stable_links",()=>{const urls=[...ORACLE_V03_CATALOG.keys()].map(oracleV03MaterialUrl);return urls.length===185&&new Set(urls).size===urls.length&&urls.every(x=>new URL(x).origin===EXPERIMENTAL_ORIGIN&&ORACLE_V03_CATALOG.has(new URL(x).searchParams.get("id")));});
+  await test("all_catalog_ids_have_distinct_stable_links",()=>{const urls=[...ORACLE_V03_CATALOG.keys()].map(id=>oracleV03MaterialUrl(id));return urls.length===185&&new Set(urls).size===urls.length&&urls.every(x=>new URL(x).origin===EXPERIMENTAL_ORIGIN&&ORACLE_V03_CATALOG.has(new URL(x).searchParams.get("id")));});
   await test("production_reader_blocked",async()=>{const n=calls;return (await invoke({origin:"https://oracle-api.andrewdonenko.workers.dev"})).status===404&&calls===n;});
   await test("production_db_blocked",async()=>{const n=calls;return (await invoke({bindings:{...env,DB:{}}})).status===404&&calls===n;});
   await test("cross_origin_blocked",async()=>{const n=calls;return (await invoke({headerOrigin:"https://archeonomus.systems"})).status===403&&calls===n;});
@@ -9460,5 +9469,107 @@ async function oracleV03ContinuitySmoke(){
   await test("context_failure_no_answer_no_fallback",async()=>{let calls=0;const r=await invoke(input,async()=>{calls++;return {ok:false,error:"dialogue_context_capacity",answer:"UNCONTROLLED_DRAFT"};});const d=await r.json();return calls===1&&r.status===413&&d.error==="dialogue_context_capacity"&&!Object.hasOwn(d,"answer")&&d.message.includes("не скорочено");});
   await test("historical_references_not_current_evidence",()=>{const draft={answer:"Тест.",understanding:"sufficient",sources:[{id:ref.id,aspect:ref.aspect,evidence:"F1-1"}],further_reading:[]};const normalized=oracleV03Input(input);return normalized.history[1].sources[0].id===ref.id&&!oracleV03DraftValidation(draft,{materials:[],excerpts:[]}).ok;});
   await test("ui_full_history_and_only_checked_answer_appended",()=>{const h=EXPERIMENTAL_TEST_HTML;return h.includes("JSON.stringify({question:q,history,diagnostics:diagnostic.checked})")&&!h.includes("history.slice(")&&!h.includes('maxlength="4000"')&&h.indexOf('data.ok!==true')<h.indexOf('history.push(')&&h.includes('sources:data.sources,further_reading:data.further_reading');});
+  return {ok:checks.every(x=>x.passed),passed:checks.filter(x=>x.passed).length,total:checks.length,checks};
+}
+
+
+/* Private R2 configuration. The embedded baseline is a regression fixture only. */
+function oracleV03FixtureConfig(){
+  return {catalog:ORACLE_V03_CATALOG,byFile:ORACLE_V03_BY_FILE,methodology:ORACLE_V03_METHODOLOGY,store:CORPUS_V03_TEST_STORE,
+    revisions:{release:"embedded-regression-fixture",methodology:"fixture",catalog:"fixture",corpus:"fixture",material_count:ORACLE_V03_CATALOG.size,file_count:ORACLE_V03_BY_FILE.size}};
+}
+async function oracleV03GitBlobSha(bytes){
+  const prefix=new TextEncoder().encode("blob "+bytes.byteLength+"\0");
+  const input=new Uint8Array(prefix.length+bytes.byteLength);input.set(prefix);input.set(bytes,prefix.length);
+  return [...new Uint8Array(await crypto.subtle.digest("SHA-1",input))].map(x=>x.toString(16).padStart(2,"0")).join("");
+}
+function oracleV03ConfigManifest(m){
+  const rev=x=>typeof x==="string"&&/^[A-Za-z0-9._-]{1,100}$/.test(x);
+  const part=x=>x&&rev(x.revision)&&typeof x.key==="string"&&/^[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)*$/.test(x.key)&&x.key.length<=400&&!x.key.split("/").some(k=>k==="."||k==="..")&&x.key!=="active.json"&&/^[a-f0-9]{40}$/.test(x.git_blob_sha1);
+  const positive=x=>Number.isSafeInteger(x)&&x>0;
+  if(!m||m.schema_version!==1||m.oracle_revision!=="0.3"||!rev(m.release)||!part(m.methodology)||!part(m.catalog)||m.methodology.key===m.catalog.key||!m.corpus||!rev(m.corpus.revision)||!/^vs_[A-Za-z0-9]+$/.test(m.corpus.vector_store_id)||!positive(m.corpus.material_count)||!positive(m.corpus.file_count))throw Error("config_invalid_manifest");
+  return m;
+}
+function oracleV03ConfigCatalog(c,m){
+  if(!c||c.schema_version!==1||c.oracle_revision!=="0.3"||c.vector_store_id!==m.corpus.vector_store_id||c.inventory_file_count!==m.corpus.file_count||!Array.isArray(c.items)||c.items.length!==m.corpus.material_count)throw Error("config_catalog_manifest_mismatch");
+  const catalog=new Map(),byFile=new Map();
+  for(const item of c.items){
+    const t=item?.text_ref;
+    if(!item||typeof item.id!=="string"||!/^(?:РМС-\d{2}|МС-\d{3}|АТ-\d{3}|СМ-\d{3}|АМ-\d{3})$/u.test(item.id)||catalog.has(item.id)||item.kind!==item.id.split("-")[0]||typeof item.title!=="string"||!item.title.trim()||!t||t.provider!=="openai_vector_store"||typeof t.file_id!=="string"||!/^file-[A-Za-z0-9_-]+$/.test(t.file_id)||typeof t.filename!=="string"||!t.filename.trim()||!["file","atlas_entry"].includes(t.scope))throw Error("config_invalid_catalog_item");
+    if(t.scope==="atlas_entry"?(!item.id.startsWith("АТ-")||t.entry_id!==item.id||!Number.isSafeInteger(t.volume)||t.volume<1):item.id.startsWith("АТ-"))throw Error("config_invalid_atlas_mapping");
+    const row=Object.freeze({id:item.id,title:item.title,file_id:t.file_id,volume:t.scope==="atlas_entry"?t.volume:null,filename:t.filename,public_url:item.public_url??null,revision:item.revision??null});
+    const group=byFile.get(t.file_id)||[];
+    if(group.length&&(!row.volume||group.some(x=>x.volume!==row.volume||x.filename!==row.filename)))throw Error("config_ambiguous_file_mapping");
+    catalog.set(row.id,row);group.push(row);byFile.set(row.file_id,group);
+  }
+  if(byFile.size!==m.corpus.file_count)throw Error("config_catalog_file_count");
+  for(const rows of byFile.values())Object.freeze(rows);
+  return {catalog,byFile};
+}
+async function oracleV03LoadConfig(env){
+  if(!env.ORACLE_V03_CONFIG||typeof env.ORACLE_V03_CONFIG.get!=="function")throw Error("config_binding_missing");
+  const bucket=env.ORACLE_V03_CONFIG;
+  const read=async(key,limit,expected=null)=>{
+    const obj=await bucket.get(key);if(!obj)throw Error("config_object_missing");
+    if(Number(obj.size)>limit)throw Error("config_object_too_large");
+    const bytes=new Uint8Array(await obj.arrayBuffer());
+    if(bytes.byteLength>limit)throw Error("config_object_too_large");
+    if(expected&&await oracleV03GitBlobSha(bytes)!==expected)throw Error("config_hash_mismatch");
+    return new TextDecoder("utf-8",{fatal:true}).decode(bytes);
+  };
+  let raw;
+  try{raw=JSON.parse(await read("active.json",65536));}catch(e){if(String(e.message).startsWith("config_"))throw e;throw Error("config_invalid_manifest");}
+  const m=oracleV03ConfigManifest(raw);
+  // The separately managed experimental binding is an independent safety gate.
+  if(env.ORACLE_VECTOR_STORE_ID!==m.corpus.vector_store_id||!env.OPENAI_API_KEY)throw Error("config_corpus_binding_mismatch");
+  const [methodology,catalogText]=await Promise.all([read(m.methodology.key,1024*1024,m.methodology.git_blob_sha1),read(m.catalog.key,8*1024*1024,m.catalog.git_blob_sha1)]);
+  if(!methodology.trim())throw Error("config_empty_methodology");
+  let c;try{c=JSON.parse(catalogText);}catch{throw Error("config_invalid_catalog");}
+  const maps=oracleV03ConfigCatalog(c,m);
+  return Object.freeze({...maps,methodology,store:m.corpus.vector_store_id,revisions:Object.freeze({
+    release:m.release,methodology:m.methodology.revision,methodology_sha1:m.methodology.git_blob_sha1,catalog:m.catalog.revision,catalog_sha1:m.catalog.git_blob_sha1,corpus:m.corpus.revision,vector_store_id:m.corpus.vector_store_id,material_count:maps.catalog.size,file_count:maps.byFile.size})});
+}
+async function oracleV03VerifyConfigInventory(env,config,fetcher=fetch){
+  const get=async path=>{const r=await fetcher("https://api.openai.com/v1"+path,{headers:{Authorization:"Bearer "+env.OPENAI_API_KEY,"OpenAI-Beta":"assistants=v2"}});if(!r.ok)throw Error("config_inventory_http_"+r.status);return r.json();};
+  const base="/vector_stores/"+encodeURIComponent(config.store),store=await get(base);
+  const seen=new Map();let cursor=null;
+  for(;;){
+    const p=await get(base+"/files?limit=100"+(cursor?"&after="+encodeURIComponent(cursor):""));
+    if(!Array.isArray(p.data))throw Error("config_inventory_invalid");
+    for(const x of p.data){if(typeof x.id!=="string"||seen.has(x.id))throw Error("config_inventory_invalid");seen.set(x.id,x.status);}
+    if(!p.has_more)break;
+    if(typeof p.last_id!=="string"||p.last_id===cursor||seen.size>config.byFile.size)throw Error("config_inventory_mismatch");
+    cursor=p.last_id;
+  }
+  const missing=[...config.byFile.keys()].filter(id=>!seen.has(id));
+  const extra=[...seen.keys()].filter(id=>!config.byFile.has(id));
+  const not_completed=[...seen].filter(([,status])=>status!=="completed").map(([id])=>id);
+  const ok=store.id===config.store&&store.status==="completed"&&!missing.length&&!extra.length&&!not_completed.length&&seen.size===config.byFile.size;
+  return {ok,configuration:config.revisions,inventory:{expected:config.byFile.size,actual:seen.size,missing,extra,not_completed,store_status:store.status}};
+}
+
+async function oracleV03ConfigSmoke(){
+  const checks=[],test=async(name,fn)=>{try{checks.push({name,passed:await fn()===true});}catch(e){checks.push({name,passed:false,error:String(e.message||e)});}};
+  const bytes=s=>new TextEncoder().encode(s),store=CORPUS_V03_TEST_STORE;
+  const item={id:"МС-999",kind:"МС",title:"Тест нової статті",revision:"0.3",text_ref:{provider:"openai_vector_store",file_id:"file-new",filename:"test.txt",scope:"file"},public_url:null};
+  const c={schema_version:1,oracle_revision:"0.3",vector_store_id:store,inventory_file_count:1,items:[item]};
+  const methodology="Методологія тестової редакції.",cat=JSON.stringify(c);
+  const m={schema_version:1,oracle_revision:"0.3",release:"test-r1",methodology:{revision:"m1",key:"methodology-r1.txt",git_blob_sha1:await oracleV03GitBlobSha(bytes(methodology))},catalog:{revision:"c1",key:"catalog-r1.json",git_blob_sha1:await oracleV03GitBlobSha(bytes(cat))},corpus:{revision:"k1",vector_store_id:store,material_count:1,file_count:1}};
+  const data=new Map([["active.json",JSON.stringify(m)],[m.methodology.key,methodology],[m.catalog.key,cat]]);
+  const reads=[];
+  const env={ORACLE_VECTOR_STORE_ID:store,OPENAI_API_KEY:"synthetic",ORACLE_V03_CONFIG:{get:async key=>{reads.push(key);if(!data.has(key))return null;const b=bytes(data.get(key));return {size:b.length,arrayBuffer:async()=>b.buffer};}}};
+  const rejects=async(fn,reason)=>{try{await fn();return false;}catch(e){return e.message===reason;}};
+  await test("git_blob_sha_matches_known_empty",async()=>await oracleV03GitBlobSha(bytes(""))==="e69de29bb2d1d6434b8b29ae775ad8c2e48c5391");
+  await test("loads_manifest_once_and_exact_files",async()=>{reads.length=0;const x=await oracleV03LoadConfig(env);return reads.filter(k=>k==="active.json").length===1&&reads.length===3&&x.methodology===methodology&&x.catalog.get(item.id).title===item.title&&x.revisions.release==="test-r1";});
+  await test("missing_binding_no_fallback",()=>rejects(()=>oracleV03LoadConfig({...env,ORACLE_V03_CONFIG:null}),"config_binding_missing"));
+  await test("missing_object_no_fallback",async()=>{const v=data.get(m.catalog.key);data.delete(m.catalog.key);try{return await rejects(()=>oracleV03LoadConfig(env),"config_object_missing");}finally{data.set(m.catalog.key,v);}});
+  await test("modified_content_rejected",async()=>{data.set(m.methodology.key,"changed");try{return await rejects(()=>oracleV03LoadConfig(env),"config_hash_mismatch");}finally{data.set(m.methodology.key,methodology);}});
+  await test("wrong_store_rejected",()=>rejects(()=>oracleV03LoadConfig({...env,ORACLE_VECTOR_STORE_ID:"vs-other"}),"config_corpus_binding_mismatch"));
+  await test("catalog_count_and_duplicate_rejected",async()=>await rejects(()=>oracleV03ConfigCatalog({...c,items:[]},m),"config_catalog_manifest_mismatch")&&await rejects(()=>oracleV03ConfigCatalog({...c,items:[item,item]},{...m,corpus:{...m.corpus,material_count:2}}),"config_invalid_catalog_item"));
+  await test("independent_methodology_revision_and_rollback",async()=>{const newText="Нова редакція.",next={...m,release:"test-r2",methodology:{revision:"m2",key:"methodology-r2.txt",git_blob_sha1:await oracleV03GitBlobSha(bytes(newText))}};data.set(next.methodology.key,newText);const a=await oracleV03LoadConfig(env);data.set("active.json",JSON.stringify(next));try{const b=await oracleV03LoadConfig(env);data.set("active.json",JSON.stringify(m));const back=await oracleV03LoadConfig(env);return a.methodology===methodology&&b.methodology===newText&&b.revisions.catalog===a.revisions.catalog&&back.revisions.release===a.revisions.release;}finally{data.set("active.json",JSON.stringify(m));}});
+  await test("new_id_retrieval_validation_and_link",async()=>{const cfg=await oracleV03LoadConfig(env),r=oracleV03CreateRetrieval(env,async()=>({ok:true,json:async()=>({data:[{type:"text",text:"Точний доказовий текст нової статті."}],has_more:false})}),cfg),a=await r.address(item.id),s=oracleV03CreateKnowledgeSession(r);await s.read(item.id,"generation");const draft={answer:"Відповідь.",understanding:"sufficient",sources:[{id:item.id,aspect:"Тест",evidence:"F1-1"}],further_reading:[]};return a.material_id===item.id&&oracleV03ValidateAnswer(draft,s.knowledge)===draft&&oracleV03ResolveReferences(draft,cfg).sources[0].url.includes(encodeURIComponent(item.id));});
+  await test("same_snapshot_used_by_both_procedures",async()=>{const cfg=await oracleV03LoadConfig(env),payloads=[],model=oracleV03MakeModel(env,[],async(u,i)=>{payloads.push(JSON.parse(i.body));return {ok:true,status:200,json:async()=>({status:"completed",output:[{type:"message",role:"assistant",content:[{type:"output_text",text:"{}"}]}]})};},cfg);await model("generation","G",{},ORACLE_V03_ANSWER_SCHEMA);await model("control","C",{},ORACLE_V03_CONTROL_SCHEMA);return payloads.length===2&&payloads.every(p=>p.instructions.startsWith(methodology+"\n"));});
+  await test("inventory_exact_ids_and_ready",async()=>{const cfg=await oracleV03LoadConfig(env);const f=async url=>({ok:true,json:async()=>url.includes("/files?")?{data:[{id:"file-new",status:"completed"}],has_more:false}:{id:store,status:"completed"}});const a=await oracleV03VerifyConfigInventory(env,cfg,f);const b=await oracleV03VerifyConfigInventory(env,cfg,async url=>({ok:true,json:async()=>url.includes("/files?")?{data:[{id:"file-other",status:"completed"}],has_more:false}:{id:store,status:"completed"}}));return a.ok&&!b.ok&&b.inventory.missing[0]==="file-new"&&b.inventory.extra[0]==="file-other";});
+  await test("live_cycle_missing_config_blocks_model",async()=>{const r=await oracleV03ProcedureCycle({...env,ORACLE_V03_CONFIG:null},{question:"Тест"});return !r.ok&&r.error==="config_binding_missing"&&r.diagnostics.calls.length===0;});
   return {ok:checks.every(x=>x.passed),passed:checks.filter(x=>x.passed).length,total:checks.length,checks};
 }
