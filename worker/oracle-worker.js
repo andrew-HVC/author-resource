@@ -677,6 +677,96 @@ function oracleV03LinkIndex(entries,catalog,rows){
   }
   return {records,counts,source_count:sources.size};
 }
+// K-04.2. Per-dialogue metadata only. Never add navigation to knowledge,
+// the evidence index, allowed references, or the shared Atlas cache.
+function oracleV03Navigation(session,links,anchors){
+  const k=session.knowledge,catalog=k.catalog,bySource=new Map();
+  for(const r of links.records){
+    if(r.status!=="verified"&&r.kind!=="related_term")continue;
+    if(!bySource.has(r.source))bySource.set(r.source,[]);
+    bySource.get(r.source).push(r);
+  }
+  const tokens=text=>oracleV03TermKey(text).match(/[\p{L}\p{N}]+(?:['-][\p{L}\p{N}]+)*/gu)||[];
+  // Use the canonical titles already identified in the question, including
+  // declined forms. Compare whole words; do not treat substrings as terms.
+  const subjects=[...anchors].map(id=>catalog.get(id)).filter(Boolean).map(m=>tokens(m.title));
+  const catalogTitles=[...catalog.values()].map(m=>" "+tokens(m.title).join(" ")+" ");
+  const topics=subjects.filter(t=>t.length).map(t=>{
+    const phrase=" "+t.join(" ")+" ";
+    return {phrase,weight:1/Math.max(1,catalogTitles.filter(x=>x.includes(phrase)).length)};
+  });
+  const weights=new Map();
+  for(const id of anchors){
+    const name=catalog.get(id)?.title;
+    if(!name)continue;
+    const phrase=" "+tokens(name).join(" ")+" ";
+    weights.set(id,1/Math.sqrt(Math.max(1,catalogTitles.filter(x=>x.includes(phrase)).length)));
+  }
+  const snapshot=()=>{
+    const full=new Set(k.materials.map(m=>m.id));
+    const active=new Set([...full,...k.excerpts.map(e=>e.id).filter(Boolean)]);
+    const candidates=new Map();
+    for(const source of active){
+      for(const r of bySource.get(source)||[]){
+        const inferred=r.kind==="related_term";
+        for(const id of inferred?r.candidates:[r.target]){
+          const m=catalog.get(id);
+          if(!m||source===id)continue;
+          if(!candidates.has(id))candidates.set(id,{
+            id,title:m.title,state:full.has(id)?"full":active.has(id)?"excerpt":"unread",via:[]
+          });
+          const item=candidates.get(id);
+          const kind=inferred?(r.candidates.length>1?"ambiguous_term":"term_match"):r.kind;
+          if(!item.via.some(v=>v.source===source&&v.kind===kind&&v.term===r.term))
+            item.via.push({source,kind,...(inferred?{term:r.term}:{})});
+        }
+      }
+    }
+    // Support from distinct articles, not the number of repeated mentions.
+    // Prefer specific links over ranges. No score or position gates access.
+    const ranked=[];
+    for(const item of candidates.values()){
+      const specific=item.via.filter(v=>v.kind!=="range");
+      const distinct=arr=>new Set(arr.map(v=>v.source)).size;
+      const title=tokens(item.title);
+      const phrase=" "+title.join(" ")+" ";
+      const topicMatches=topics.reduce((n,t)=>n+(phrase.includes(t.phrase)?t.weight:0),0);
+      const primary=[...new Set(specific.map(v=>v.source))].reduce((n,id)=>n+(weights.get(id)||0),0);
+      const mixed=Number(specific.some(v=>v.term)&&specific.some(v=>!v.term));
+      const priority=[
+        Number(item.state!=="full"),
+        primary+mixed+2*topicMatches+Number(item.state==="excerpt"),
+        topicMatches,
+        distinct(specific),
+        Number(item.state==="excerpt"),
+        Number(specific.some(v=>!v.term)),
+        distinct(item.via)
+      ];
+      ranked.push({item,priority});
+    }
+    ranked.sort((a,b)=>{
+      for(let i=0;i<a.priority.length;i++)if(a.priority[i]!==b.priority[i])return b.priority[i]-a.priority[i];
+      return a.item.id<b.item.id?-1:a.item.id>b.item.id?1:0;
+    });
+    return ranked.map(x=>x.item);
+  };
+  let previous=new Map();
+  session.navigation=(phase,initial)=>{
+    const items=snapshot(),current=new Map(items.map(x=>[x.id,JSON.stringify(x)]));
+    const changed=initial?items:items.filter(x=>previous.get(x.id)!==current.get(x.id));
+    previous=current;
+    if(!changed.length)return {};
+    if(session.trace){
+      const log=session.trace.navigation??=[];
+      log.push({phase,initial,items:changed});
+    }
+    return initial?{navigation_not_evidence:{
+      usage:"Порядок орієнтовний. Обирай потрібні матеріали через read_material за id. Збіги термінів є пошуковими підказками. Посилатися можна лише за allowed_reference_ids та evidence.",
+      items:changed
+    }}:{navigation_updates_not_evidence:changed};
+  };
+}
+
 function oracleV03LinkDiagnostics(index,knowledge,failed){
   const active=new Set([...knowledge.materials,...knowledge.excerpts].map(x=>x.id));
   const issues=[],links=[];
@@ -700,6 +790,10 @@ function oracleV03CompileConcepts(rows){
 async function oracleV03LocateConcepts(retrieval,session,question,titles,seen,trace){
   if(!retrieval.conceptIndex)return;
   const {groups,compiled,failed,links}=await retrieval.conceptIndex();
+  if(links){
+    const anchors=new Set([...seen,...titles.filter(t=>t.status==="matched").map(t=>t.ids[0])]);
+    oracleV03Navigation(session,links,anchors);
+  }
   if(trace){
     session.updateLinkTrace=()=>{
       trace.atlas_links=links?oracleV03LinkDiagnostics(links,session.knowledge,failed):{error:"link_index_unavailable"};
@@ -870,6 +964,7 @@ function oracleV03MakeModel(env,calls,fetcher=fetch,config=oracleV03FixtureConfi
       if(req.name==="read_material"&&args&&Object.keys(args).length===1)result=await session.read(args.id,phase);
       else if(req.name==="search_corpus"&&args&&Object.keys(args).length===1)result=await session.search(args.query,phase);
       else result={ok:false,code:"invalid_retrieval_tool_request"};
+      if(result.ok&&session.navigation)Object.assign(result,session.navigation(phase,false));
       row.retrieval={operation:req.name,status:result.ok?"completed":result.code,id:req.name==="read_material"&&config.catalog.has(args?.id)?args.id:null};
       // Preserve all response items (including encrypted reasoning) for stateless continuation.
       conversation.push(...output,{type:"function_call_output",call_id:req.call_id,output:JSON.stringify(result)});
@@ -879,13 +974,13 @@ function oracleV03MakeModel(env,calls,fetcher=fetch,config=oracleV03FixtureConfi
 }
 
 async function oracleV03Generate(input,knowledge,model,session=null){
-  const result=await model("generation","Перша процедура: встанови предмет запиту, аналітично опрацюй надані знання та сформуй відповідь і предметну навігацію. Якщо доказів бракує, встанови understanding=limited. Не додавай стратегічних завдань.",{input,knowledge:oracleV03EvidenceView(knowledge),allowed_reference_ids:oracleV03ReferenceIds(knowledge)},ORACLE_V03_ANSWER_SCHEMA,session);
+  const result=await model("generation","Перша процедура: встанови предмет запиту, аналітично опрацюй надані знання та сформуй відповідь і предметну навігацію. Якщо доказів бракує, встанови understanding=limited. Не додавай стратегічних завдань.",{input,...session?.navigation?.("generation",true),knowledge:oracleV03EvidenceView(knowledge),allowed_reference_ids:oracleV03ReferenceIds(knowledge)},ORACLE_V03_ANSWER_SCHEMA,session);
   // Control receives the exact generated result even if its references need correction.
   if(!result||typeof result.answer!=="string"||!result.answer.trim()||result.answer.length>30000)throw Error("generation_invalid_answer");
   return result;
 }
 async function oracleV03Control(input,knowledge,draft,model,session=null){
-  const checked=await model("control","Друга процедура: перевір точну сформовану відповідь, всі її висновки, контекст, логічні відношення, авторський статус і посилання за тією самою методологією та наданими знаннями. decision=accept лише якщо відповідає усім критеріям, result тоді має бути дослівно тотожний draft. decision=correct — цільово виправ помилкове міркування та залежні висновки в result; decision=limit — обмеж висновок, прямо познач недостатність розуміння, result.understanding=limited. Не запускай новий цикл і не додавай неперевірених джерел. issues — короткі змістові причини рішення.",{input,knowledge:oracleV03EvidenceView(knowledge),draft,allowed_reference_ids:oracleV03ReferenceIds(knowledge),draft_validation:oracleV03DraftValidation(draft,knowledge)},ORACLE_V03_CONTROL_SCHEMA,session);
+  const checked=await model("control","Друга процедура: перевір точну сформовану відповідь, всі її висновки, контекст, логічні відношення, авторський статус і посилання за тією самою методологією та наданими знаннями. decision=accept лише якщо відповідає усім критеріям, result тоді має бути дослівно тотожний draft. decision=correct — цільово виправ помилкове міркування та залежні висновки в result; decision=limit — обмеж висновок, прямо познач недостатність розуміння, result.understanding=limited. Не запускай новий цикл і не додавай неперевірених джерел. issues — короткі змістові причини рішення.",{input,...session?.navigation?.("control",true),knowledge:oracleV03EvidenceView(knowledge),draft,allowed_reference_ids:oracleV03ReferenceIds(knowledge),draft_validation:oracleV03DraftValidation(draft,knowledge)},ORACLE_V03_CONTROL_SCHEMA,session);
   if(!checked||!["accept","correct","limit"].includes(checked.decision)||!Array.isArray(checked.issues)||checked.issues.some(x=>typeof x!=="string"))throw Error("control_invalid_result");
   const result=oracleV03ValidateAnswer(checked.result,knowledge);
   if(checked.decision==="accept"&&JSON.stringify(result)!==JSON.stringify(draft))throw Error("control_accept_changed_draft");
@@ -1172,6 +1267,65 @@ async function oracleV03ProcedureSmoke(){
     const a=await oracleV03PrepareKnowledge(service,input,trace);
     const b=await oracleV03PrepareKnowledge(service,input);
     return trace.atlas_links.links.length===1&&trace.reads.length===1&&JSON.stringify(oracleV03EvidenceView(a.knowledge))===JSON.stringify(oracleV03EvidenceView(b.knowledge))&&!JSON.stringify(a.knowledge).includes("МС-001");
+  });
+  const navigationSession=async()=>{
+    const s=oracleV03CreateKnowledgeSession(retrieval);
+    await s.read("АТ-001","initial");
+    const records=[
+      {source:"АТ-001",kind:"code_title",status:"verified",target:"МС-022"},
+      {source:"АТ-001",kind:"range",status:"verified",target:"МС-029"},
+      {source:"АТ-001",kind:"related_term",term:"Тест",status:"ambiguous",candidates:["АТ-002","МС-022"]},
+      {source:"АТ-001",kind:"code_title",status:"conflict",target:null,candidates:["МС-030"]},
+      {source:"АТ-002",kind:"title",status:"verified",target:"МС-031"}
+    ];
+    oracleV03Navigation(s,{records},new Set(["АТ-001"]));
+    return s;
+  };
+  await test("navigation_keeps_all_and_merges_origins",async()=>{
+    const s=await navigationSession(),items=s.navigation("generation",true).navigation_not_evidence.items;
+    return items.length===3&&items[0].id==="МС-022"&&items[0].via.length===2&&items.at(-1).id==="МС-029"&&items.some(i=>i.via.some(v=>v.kind==="ambiguous_term"));
+  });
+  await test("navigation_cannot_authorize_citation",async()=>{
+    const s=await navigationSession();
+    s.navigation("generation",true);
+    return oracleV03ReferenceIds(s.knowledge).join()==="АТ-001"&&await rejects(()=>oracleV03ValidateAnswer(good,s.knowledge),"invalid_reference");
+  });
+  await test("navigation_unranked_and_last_readable",async()=>{
+    const s=await navigationSession(),items=s.navigation("generation",true).navigation_not_evidence.items;
+    return (await s.read(items.at(-1).id,"generation")).ok&&(await s.read("МС-032","control")).ok;
+  });
+  await test("navigation_new_source_and_full_control_view",async()=>{
+    const s=await navigationSession();
+    s.navigation("generation",true);
+    await s.read("АТ-002","generation");
+    const delta=s.navigation("generation",false).navigation_updates_not_evidence;
+    const items=s.navigation("control",true).navigation_not_evidence.items;
+    return delta.length===2&&delta.some(x=>x.id==="МС-031")&&items.length===4&&items.find(x=>x.id==="АТ-002").state==="full";
+  });
+  await test("navigation_search_state",async()=>{
+    const s=await navigationSession();
+    s.navigation("generation",true);
+    await s.search("Тест","generation");
+    const delta=s.navigation("generation",false).navigation_updates_not_evidence;
+    return delta.length===1&&delta[0].id==="МС-022"&&delta[0].state==="excerpt";
+  });
+  await test("navigation_model_round_trip",async()=>{
+    const s=await navigationSession(),bodies=[];
+    const fake=async(url,init)=>{
+      bodies.push(JSON.parse(init.body));
+      const n=bodies.length;
+      const item=n===1?{type:"function_call",call_id:"nav",name:"read_material",arguments:JSON.stringify({id:"МС-022"})}:
+        {type:"message",role:"assistant",content:[{type:"output_text",text:JSON.stringify(n===2?answer:{decision:"accept",issues:[],result:answer})}]};
+      return {ok:true,status:200,json:async()=>({status:"completed",output:[item]})};
+    };
+    const answer={...good,sources:[{...good.sources[0],evidence:"F2-1"}]};
+    const model=oracleV03MakeModel({OPENAI_API_KEY:"synthetic"},[],fake),input={question:"Тест",history:[]};
+    const draft=await oracleV03Generate(input,s.knowledge,model,s);
+    await oracleV03Control(input,s.knowledge,draft,model,s);
+    const first=JSON.parse(bodies[0].input[0].content),update=JSON.parse(bodies[1].input.at(-1).output),last=JSON.parse(bodies[2].input[0].content);
+    return first.navigation_not_evidence.items[0].state==="unread"&&!first.allowed_reference_ids.includes("МС-022")&&
+      update.navigation_updates_not_evidence[0].state==="full"&&last.allowed_reference_ids.includes("МС-022")&&
+      last.navigation_not_evidence.items.find(x=>x.id==="МС-022").state==="full";
   });
   await test("exactly_two_procedures_and_no_recursion",async()=>{const order=[];const r=await oracleV03ProcedureCycle({}, {question:"МС-022",history:[]},{retrieval,model:async(p)=>{order.push(p);return p==="generation"?good:{decision:"accept",issues:[],result:good}}});return r.ok&&order.join(",")==="generation,control"&&JSON.stringify(r.diagnostics.primary_response)===JSON.stringify(good)});
   await test("control_failure_blocks_unverified_draft",async()=>{const order=[];const r=await oracleV03ProcedureCycle({}, {question:"МС-022"},{retrieval,model:async(p)=>{order.push(p);if(p==="control")throw Error("control_failure");return good}});return !r.ok&&r.answer!==good.answer&&order.join(",")==="generation,control"});
