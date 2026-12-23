@@ -150,6 +150,45 @@ function oracleV03AtlasEntries(text, expected){
   }
   return entries;
 }
+// K-02: address() returns complete entries in verified heading order.
+// Match the entire normalized hit, never infer identity from a heading in a snippet.
+function oracleV03AtlasMatcher(entries){
+  let volume="";
+  const spans=entries.map(entry=>{
+    if(volume)volume+=" ";
+    const start=volume.length;
+    volume+=oracleV03Normalize(entry.text);
+    return {id:entry.material_id,start,end:volume.length};
+  });
+  return raw=>{
+    const snippet=oracleV03Normalize(raw);
+    if(snippet.length<40)return {status:"too_short"};
+    const start=volume.indexOf(snippet);
+    if(start<0)return {status:"no_exact_match"};
+    const end=start+snippet.length;
+    const touched=spans.filter(s=>s.start<end&&s.end>start);
+    // Repeated occurrences entirely in one entry still identify that entry.
+    const last=volume.lastIndexOf(snippet);
+    if(last!==start&&(touched.length!==1||last+snippet.length>touched[0].end))return {status:"ambiguous"};
+    if(touched.length===1)return {status:"unique",parts:[{id:touched[0].id,text:raw}]};
+
+    // All verified entry starts are word starts. Map only these boundaries back
+    // to the original text, retaining whitespace, line breaks and UTF-16 offsets.
+    const cuts=[0];
+    let offset=0;
+    for(const word of raw.matchAll(/\S+/gu)){
+      if(offset===touched[cuts.length].start-start){
+        cuts.push(word.index);
+        if(cuts.length===touched.length)break;
+      }
+      offset+=word[0].length+1;
+    }
+    if(cuts.length!==touched.length)return {status:"unverified_boundary"};
+    const parts=touched.map((s,i)=>({id:s.id,text:raw.slice(cuts[i],cuts[i+1])}));
+    return {status:"split",parts};
+  };
+}
+
 function oracleV03CreateRetrieval(env,fetcher=fetch,config=oracleV03FixtureConfig()){
   if(env.ORACLE_VECTOR_STORE_ID!==config.store||!env.OPENAI_API_KEY)throw Error("corpus_binding_mismatch");
   const base="/vector_stores/"+encodeURIComponent(env.ORACLE_VECTOR_STORE_ID);
@@ -324,35 +363,40 @@ function oracleV03CreateKnowledgeSession(retrieval,{budget=ORACLE_V03_CONTEXT_SA
     let s;
     try{s=await retrieval.semantic(query,{limit:12},audit)}catch(e){knowledge.access_log.push({phase,operation:"search",status:"failed"});return limit("semantic_search_failed")}
     if(audit)audit.has_more=s.has_more===true;
-    const identification=audit?new Map():null;
-    const hits=s.hits||[],atlasMatch=new Map(),atlasFiles=new Set();
+    const hits=s.hits||[],volumes=new Map();
     for(const h of hits){
-      if(h.material_id||h.scope!=="atlas_volume"||atlasFiles.has(h.file_id))continue;
-      atlasFiles.add(h.file_id);
+      if(h.material_id||h.scope!=="atlas_volume"||volumes.has(h.file_id))continue;
+      volumes.set(h.file_id,null);
       try{
         const entries=await Promise.all((config.byFile.get(h.file_id)||[]).map(m=>retrieval.address(m.id)));
-        for(const hit of hits.filter(x=>x.file_id===h.file_id)){
-          const snippet=oracleV03Normalize(hit.text);
-          const matches=entries.filter(e=>snippet.length>=40&&oracleV03Normalize(e.text).includes(snippet));
-          identification?.set(hit,snippet.length<40?"too_short":matches.length===0?"no_exact_match":matches.length>1?"ambiguous":"unique");
-          if(matches.length===1)atlasMatch.set(hit,matches[0].material_id);
-        }
+        volumes.set(h.file_id,oracleV03AtlasMatcher(entries));
       }catch(e){limit("atlas_entry_identification_failed")}
     }
     const added=[],matches=[];
-    for(const h of hits){
-      const id=h.material_id||atlasMatch.get(h)||null;
+    for(const [index,hit] of hits.entries()){
+      const atlas=hit.scope==="atlas_volume";
+      const match=atlas&&!hit.material_id?volumes.get(hit.file_id)?.(hit.text):null;
+      const status=atlas?(match?.status??(hit.material_id?"catalog":"identification_failed")):null;
+      const parts=match?.parts??[{id:hit.material_id||null,text:hit.text}];
+      const record=audit?{rank:index+1,id:parts.length===1?parts[0].id:null,file_id:hit.file_id,
+        filename:hit.filename,score:hit.score,text:hit.text,atlas:status}:null;
+      audit?.hits.push(record);
+      if(record&&parts.length>1){record.status="split";record.parts=[]}
+      for(const part of parts){
+        const item=record?.parts?{id:part.id,text:part.text}:record;
+        record?.parts?.push(item);
+        supply({...hit,text:part.text},part.id,item);
+      }
+    }
+    function supply(h,id,item){
       if(id&&!knowledge.ranked_ids.includes(id))knowledge.ranked_ids.push(id);
       const candidates=id?[config.catalog.get(id)].filter(Boolean):(config.byFile.get(h.file_id)||[]);
       matches.push({id,filename:h.filename||null,score:h.score??null,candidates:candidates.map(x=>({id:x.id,title:x.title}))});
-      const item=audit?{rank:audit.hits.length+1,id,file_id:h.file_id,filename:h.filename,score:h.score,text:h.text,
-        atlas:h.scope==="atlas_volume"?(identification.get(h)??(h.material_id?"catalog":"identification_failed")):null}:null;
-      audit?.hits.push(item);
-      if(id&&knowledge.materials.some(x=>x.id===id)){if(item)item.status="full_already_supplied";continue;}
+      if(id&&knowledge.materials.some(x=>x.id===id)){if(item)item.status="full_already_supplied";return;}
       const old=knowledge.excerpts.findIndex(x=>x.id===id&&x.text===h.text&&x.filename===h.filename);
-      if(old>=0){if(item){item.status="reused";item.source="S"+(old+1)}added.push(excerptView(knowledge.excerpts[old],old));continue}
-      if(typeof h.text!=="string"||!h.text.trim()){if(item)item.status="empty";continue;}
-      if(chars+h.text.length>budget){if(item)item.status="technical_context_capacity";limit("technical_context_capacity",id);continue}
+      if(old>=0){if(item){item.status="reused";item.source="S"+(old+1)}added.push(excerptView(knowledge.excerpts[old],old));return}
+      if(typeof h.text!=="string"||!h.text.trim()){if(item)item.status="empty";return;}
+      if(chars+h.text.length>budget){if(item)item.status="technical_context_capacity";limit("technical_context_capacity",id);return}
       const e={id,filename:h.filename||null,score:h.score??null,text:h.text};knowledge.excerpts.push(e);chars+=h.text.length;
       if(item){item.status="added";item.source="S"+knowledge.excerpts.length}
       added.push(excerptView(e,knowledge.excerpts.length-1));
@@ -588,6 +632,63 @@ async function oracleV03ProcedureSmoke(){
     await session.search("Тест","initial");
     const h=trace.searches[0].hits[0];
     return h.id===null&&h.status==="added"&&h.atlas==="no_exact_match"&&h.score===0.8;
+  });
+  // Exercise the same parsed-volume, address and search paths as a real session.
+  const common="Спільний фрагмент, який трапляється у кількох статтях Атласу.";
+  const rows=["АТ-001","АТ-002","АТ-003"].map((id,i)=>({id,title:"Стаття "+i,file_id:"file-synthetic",filename:"atlas.txt",volume:1}));
+  const articles=rows.map((row,i)=>row.id+" — "+row.title+"\n"+common+"\n"+evidence+" "+i);
+  const atlasSession=async(text,{budget,preload=false,broken=false}={})=>{
+    const config={store:"synthetic",catalog:new Map(rows.map(r=>[r.id,r])),byFile:new Map([["file-synthetic",rows]])};
+    const fetcher=async url=>({ok:true,json:async()=>url.endsWith("/search")
+      ?{data:[{file_id:"file-synthetic",score:0.81,content:[{type:"text",text}]}],has_more:false}
+      :{data:[{type:"text",text:articles.slice(broken?1:0).join("\n\n")}],has_more:false}});
+    const service=oracleV03CreateRetrieval({OPENAI_API_KEY:"synthetic",ORACLE_VECTOR_STORE_ID:config.store},fetcher,config);
+    const trace={searches:[],reads:[]},session=oracleV03CreateKnowledgeSession(service,{budget,trace});
+    if(preload)await session.read(rows[0].id,"initial");
+    const result=await session.search("Тест","generation");
+    return {session,result,hit:trace.searches[0].hits[0]};
+  };
+  const pair=evidence+" 0\r\n\t "+articles[1].slice(0,75);
+  await test("atlas_split_two_lossless",async()=>{
+    const {session,result,hit}=await atlasSession(pair);
+    return hit.atlas==="split"&&hit.parts.map(x=>x.source).join()==="S1,S2"&&
+      session.knowledge.excerpts.map(x=>x.text).join("")===pair&&result.allowed_reference_ids.join()==="АТ-001,АТ-002"&&
+      result.matches.every(m=>m.score===0.81&&m.candidates.length===1);
+  });
+  await test("atlas_split_three_and_read",async()=>{
+    const raw=" \n"+articles.join("\r\n \n")+"\t";
+    const {session,hit}=await atlasSession(raw);
+    const r=await session.read("АТ-002","control");
+    return hit.parts.length===3&&hit.parts.every((p,i)=>p.id===rows[i].id&&p.text.trim()===articles[i])&&
+      hit.parts.map(p=>p.text).join("")===raw&&r.material.blocks[0].text===articles[1];
+  });
+  await test("atlas_split_reference_validation",async()=>{
+    const {session}=await atlasSession(pair);
+    const answer={...good,sources:rows.slice(0,2).map((r,i)=>({id:r.id,evidence:"S"+(i+1)+"-1",aspect:"Тест"}))};
+    return oracleV03ValidateAnswer(answer,session.knowledge)===answer&&
+      await rejects(()=>oracleV03ValidateAnswer({...answer,sources:[{...answer.sources[0],evidence:"S2-1"}]},session.knowledge),"reference_evidence_mismatch");
+  });
+  await test("atlas_split_unresolved_keeps_text",async()=>{
+    for(const [text,status] of [[common,"ambiguous"],["АТ-002 — Стаття","too_short"],[pair+" вигаданий текст","no_exact_match"]]){
+      const {result,hit}=await atlasSession(text);
+      if(hit.atlas!==status||hit.id!==null||result.allowed_reference_ids.length||result.excerpts[0].blocks[0].text!==text)return false;
+    }
+    return true;
+  });
+  await test("atlas_split_unverified_volume",async()=>{
+    const {result,hit}=await atlasSession(pair,{broken:true});
+    return hit.atlas==="identification_failed"&&!result.allowed_reference_ids.length&&result.limitations.some(x=>x.code==="atlas_entry_identification_failed");
+  });
+  await test("atlas_split_reuse_and_capacity",async()=>{
+    const {session,hit}=await atlasSession(pair,{preload:true});
+    await session.search("Ще раз","control");
+    const small=await atlasSession(pair,{budget:hit.parts[0].text.length});
+    return hit.parts[0].status==="full_already_supplied"&&session.trace.searches[1].hits[0].parts[1].status==="reused"&&
+      session.knowledge.excerpts.length===1&&small.hit.parts[1].status==="technical_context_capacity"&&small.result.allowed_reference_ids.join()==="АТ-001";
+  });
+  await test("atlas_unique_within_one_article",async()=>{
+    const {hit,result}=await atlasSession(evidence+" 1");
+    return hit.atlas==="unique"&&result.allowed_reference_ids.join()==="АТ-002";
   });
   await test("exactly_two_procedures_and_no_recursion",async()=>{const order=[];const r=await oracleV03ProcedureCycle({}, {question:"МС-022",history:[]},{retrieval,model:async(p)=>{order.push(p);return p==="generation"?good:{decision:"accept",issues:[],result:good}}});return r.ok&&order.join(",")==="generation,control"&&JSON.stringify(r.diagnostics.primary_response)===JSON.stringify(good)});
   await test("control_failure_blocks_unverified_draft",async()=>{const order=[];const r=await oracleV03ProcedureCycle({}, {question:"МС-022"},{retrieval,model:async(p)=>{order.push(p);if(p==="control")throw Error("control_failure");return good}});return !r.ok&&r.answer!==good.answer&&order.join(",")==="generation,control"});
