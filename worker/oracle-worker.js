@@ -189,6 +189,7 @@ function oracleV03AtlasMatcher(entries){
   };
 }
 
+let oracleV03CachedAtlas=null;
 function oracleV03CreateRetrieval(env,fetcher=fetch,config=oracleV03FixtureConfig()){
   if(env.ORACLE_VECTOR_STORE_ID!==config.store||!env.OPENAI_API_KEY)throw Error("corpus_binding_mismatch");
   const base="/vector_stores/"+encodeURIComponent(env.ORACLE_VECTOR_STORE_ID);
@@ -211,11 +212,29 @@ function oracleV03CreateRetrieval(env,fetcher=fetch,config=oracleV03FixtureConfi
     })());
     try{return await fileCache.get(file_id)}catch(e){fileCache.delete(file_id);throw e}
   };
+  const volumeEntries=(file,id)=>file.entries??=oracleV03AtlasEntries(file.text,config.byFile.get(id).map(x=>x.id));
+  const conceptIndex=async()=>{
+    const volumes=[...config.byFile].filter(([,list])=>list[0]?.volume);
+    const key=config.revisions?.catalog_sha1?JSON.stringify([config.store,config.revisions.catalog_sha1,volumes.map(([id])=>id)]):null;
+    if(key&&oracleV03CachedAtlas?.key===key)return oracleV03CachedAtlas.value;
+    const entries=new Map(),failed=[];
+    for(const [fileId,list] of volumes){
+      try{
+        const file=await parsedFile(fileId);
+        for(const [id,text] of volumeEntries(file,fileId))entries.set(id,text);
+      }catch{failed.push(list[0].volume)}
+    }
+    const rows=oracleV03ConceptRows(entries,config.catalog);
+    const value={rows,failed,...oracleV03CompileConcepts(rows)};
+    // Only retain derived corpus data, never requests, credentials or user traces.
+    if(key&&!failed.length)oracleV03CachedAtlas={key,value};
+    return value;
+  };
   const address=async(id)=>{
     const material=config.catalog.get(id);
     if(!material)throw Error("unknown_material");
     const file=await parsedFile(material.file_id);
-    const text=material.volume?oracleV03AtlasEntries(file.text,config.byFile.get(material.file_id).map(x=>x.id)).get(id):file.text;
+    const text=material.volume?volumeEntries(file,material.file_id).get(id):file.text;
     return {material_id:id,title:material.title,file_id:material.file_id,filename:material.filename,scope:material.volume?"atlas_entry":"file",public_url:material.public_url,text,source_blocks:file.blocks,complete_parsed_content:true};
   };
   const semantic=async(query,{limit=12}={},audit=null)=>{
@@ -241,7 +260,7 @@ function oracleV03CreateRetrieval(env,fetcher=fetch,config=oracleV03FixtureConfi
     }
     return {query,hits,has_more:result.has_more===true};
   };
-  return {address,semantic,lookup:id=>config.catalog.get(id)||null,config};
+  return {address,semantic,conceptIndex,lookup:id=>config.catalog.get(id)||null,config};
 }
 async function oracleV03RetrievalSmoke(env){
   const checks=[];
@@ -414,7 +433,7 @@ function oracleV03TitleForms(title){
   const noun=w=>{
     if(/ія$/u.test(w))return replaceEnd(w,2,"ія ії ії ію ією ії");
     if(/ість$/u.test(w))return replaceEnd(w,4,"ість ості ості ість істю ості");
-    if(/ння$/u.test(w))return replaceEnd(w,1,"я я ю я ям і");
+    if(/(?:ння|ття)$/u.test(w))return replaceEnd(w,1,"я я ю я ям і");
     if(/а$/u.test(w)){
       const loc=w.slice(0,-1).replace(/к$/u,"ц").replace(/г$/u,"з").replace(/х$/u,"с")+"і";
       return [w,w.slice(0,-1)+"и",loc,w.slice(0,-1)+"у",w.slice(0,-1)+"ою",loc];
@@ -465,14 +484,15 @@ function oracleV03TitleForms(title){
   if(p)add([...pluralColumns,p],tail);
   return forms;
 }
-function oracleV03AtlasTitles(question,catalog){
-  const normalize=s=>s.normalize("NFC").toLowerCase().replace(/[’ʼ‘\x60]/gu,"'").replace(/проєкт/gu,"проект").replace(/\s+/gu," ").trim();
+const oracleV03TermKey=s=>s.normalize("NFC").toLowerCase().replace(/[’ʼ‘\x60]/gu,"'").replace(/проєкт/gu,"проект").replace(/\s+/gu," ").trim();
+function oracleV03CompileTitles(catalog){
+  const normalize=oracleV03TermKey;
   const index=new Map();
   let max=0;
   for(const m of catalog.values()){
     if(!m.volume)continue;
     const title=normalize(m.title),base=title.replace(/\s+\([^()]+\)$/u,"");
-    const variants=oracleV03TitleForms(base);
+    const variants=m.literal?new Set():oracleV03TitleForms(base);
     variants.add(title);
     for(const form of variants){
       if(!index.has(form))index.set(form,new Set());
@@ -480,7 +500,11 @@ function oracleV03AtlasTitles(question,catalog){
       max=Math.max(max,form.length);
     }
   }
-  const q=normalize(question),tokens=[...q.matchAll(/[\p{L}\p{M}\p{N}_]+(?:['-][\p{L}\p{M}\p{N}_]+)*/gu)];
+  return {index,max};
+}
+function oracleV03AtlasTitles(question,catalog,compiled=null){
+  const {index,max}=compiled??oracleV03CompileTitles(catalog);
+  const q=oracleV03TermKey(question),tokens=[...q.matchAll(/[\p{L}\p{M}\p{N}_]+(?:['-][\p{L}\p{M}\p{N}_]+)*/gu)];
   const hits=[];
   let covered=0;
   for(let i=0;i<tokens.length;i++){
@@ -507,6 +531,105 @@ function oracleV03AtlasTitles(question,catalog){
   return hits;
 }
 
+// K-03.2: a locator is a retrieval hint, never a standalone source.
+function oracleV03ConceptRows(entries,catalog){
+  const norm=oracleV03TermKey,rows=[];
+  const labels=new Set([...catalog.values()].filter(m=>m.volume).map(m=>norm(m.title)));
+  const articles=[];
+  for(const [id,text] of entries){
+    const lines=text.split(/\r?\n/u).map(x=>x.trim()).filter(Boolean).slice(1);
+    let section=lines.length?text.split(/\r?\n/u,1)[0].trim():id,kind="body";
+    const parts=[],related=new Set();
+    for(const line of lines){
+      const name=norm(line).replace(/^\d+\.\s*/u,"").replace(/:$/u,"");
+      if(/^\d+\.\s/u.test(line)||/^\p{Lu}[^:;.]{1,60}:$/u.test(line)||/^(?:не плутати з|пов'язані поняття|статус:|.*епістеми$)/u.test(name)||
+        (line.length<90&&/^\p{Lu}[^.,;:!?—]+$/u.test(line))){
+        section=line;
+        kind=name==="не плутати з"?"contrast":name==="пов'язані поняття"?"related":
+          /епістеми$|^статус:/u.test(name)?"skip":"body";
+        continue;
+      }
+      if(kind==="related"){
+        for(const token of line.split(";")){
+          const term=norm(token).replace(/\.$/u,"");
+          if(!term||term.length>100||/[—:]/u.test(term))continue;
+          related.add(term);labels.add(term);
+          rows.push({id,section,kind,term,fragment:token.trim()});
+        }
+      }else if(kind!=="skip"){
+        for(const fragment of kind==="contrast"?line.split(";"):[line]){
+          const m=fragment.trim().match(/^([\p{L}’'ʼ -]{2,90})\s+[—–]\s+(.+)$/u);
+          if(!m)continue;
+          const label=norm(m[1]);
+          if(label===norm(catalog.get(id).title)||/^(?:його|її|їх|у|від|предмет|базова|це|він|вона) /u.test(label))continue;
+          parts.push({id,section,kind,label,fragment:fragment.trim()});
+        }
+      }
+    }
+    articles.push({parts,related});
+  }
+  // Prefer a nominative label in the same article. Do not guess a lemma.
+  const forms=new Map();
+  for(const label of labels)for(const form of oracleV03TitleForms(label)){
+    if(!forms.has(form))forms.set(form,new Set());
+    forms.get(form).add(label);
+  }
+  for(const {parts,related} of articles)for(const p of parts){
+    if(p.kind==="contrast"){
+      const all=[...(forms.get(p.label)||[])],local=all.filter(x=>related.has(x));
+      const candidates=local.length?local:all;
+      rows.push({...p,term:candidates.length===1?candidates[0]:p.label,literal:candidates.length!==1});
+    }else if(!p.label.includes(" ")||labels.has(p.label)||/^(?:[а-яіїєґ'’]+(?:ий|ій|на|ва|не|ве)) [а-яіїєґ'’]+$/u.test(p.label)||/співвідношення|відмінність|розмежування/u.test(norm(p.section))&&
+      [...oracleV03TitleForms(p.label)].some(f=>norm(p.section).endsWith(" "+f))){
+      rows.push({...p,kind:"definition_candidate",term:p.label});
+    }
+  }
+  return rows;
+}
+
+function oracleV03CompileConcepts(rows){
+  const groups=new Map(),terms=new Map();
+  for(const row of rows){
+    if(!groups.has(row.term))groups.set(row.term,[]);
+    groups.get(row.term).push(row);
+    if(!terms.has(row.term)||!row.literal)terms.set(row.term,{id:row.term,title:row.term,volume:true,literal:row.literal});
+  }
+  return {groups,compiled:oracleV03CompileTitles(terms)};
+}
+
+async function oracleV03LocateConcepts(retrieval,session,question,titles,seen,trace){
+  if(!retrieval.conceptIndex)return;
+  const {groups,compiled,failed}=await retrieval.conceptIndex();
+  if(failed.length)session.knowledge.limitations.push({code:"atlas_index_incomplete",volumes:failed});
+  const hits=oracleV03AtlasTitles(question,null,compiled);
+  const evidence=[],hints=[];
+  if(trace)trace.atlas_concepts={failed_volumes:failed,locations:evidence,hints};
+  for(const hit of hits){
+    if(hit.status!=="matched"||titles.some(t=>t.start<hit.end&&hit.start<t.end&&
+      (t.status==="ambiguous"||t.start<hit.start||t.end>hit.end)&&t.status!=="nested"))continue;
+    const term=hit.ids[0];
+    for(const row of groups.get(term)){
+      if(row.kind==="related"){
+        if(!hints.some(x=>x.term===term&&x.id===row.id))hints.push(row);
+        continue;
+      }
+      if(evidence.some(x=>x.id===row.id&&x.fragment===row.fragment))continue;
+      const location={...row,read:"already_requested"};
+      evidence.push(location);
+      if(!seen.has(row.id)){
+        seen.add(row.id);
+        const result=await session.read(row.id,"initial");
+        location.read=result.ok?"complete":result.code;
+      }
+    }
+  }
+  const full=new Set(session.knowledge.materials.map(m=>m.id));
+  const locations=evidence.filter(x=>full.has(x.id)).map(({id,section,kind,term})=>({id,section,kind,term}));
+  const suggestions=hints.filter(x=>!full.has(x.id)).map(({id,term})=>({id,term}));
+  if(locations.length)session.knowledge.atlas_locations=locations;
+  if(suggestions.length)session.knowledge.related_search_hints_not_evidence=suggestions;
+}
+
 async function oracleV03PrepareKnowledge(retrieval,input,trace=null){
   const session=oracleV03CreateKnowledgeSession(retrieval,{trace});
   const explicit=[...new Set([...input.question.matchAll(/(?:РМС-\d{2}|МС-\d{3}|АТ-\d{3}|СМ-\d{3}|АМ-\d{3})/gu)].map(x=>x[0]))];
@@ -523,6 +646,7 @@ async function oracleV03PrepareKnowledge(retrieval,input,trace=null){
     const result=await session.read(id,"initial");
     hit.read=result.ok?"complete":result.code;
   }
+  await oracleV03LocateConcepts(retrieval,session,input.question,titles,seen,trace);
   await session.search(input.question,"initial");
   if(input.history.length){
     // Bounded initial search seed only; both procedures still receive the entire original dialogue.
@@ -836,6 +960,62 @@ async function oracleV03ProcedureSmoke(){
     };
     const result=await oracleV03ProcedureCycle({},{question:"Кластер"},{retrieval,model});
     return result.ok&&seen.join()==="true,true"&&!result.diagnostics.retrieval_trace;
+  });
+  const fixtureIndex=(version="one",broken=false)=>{
+    const files=new Map(),catalog=new Map(),byFile=new Map(),requests=[];
+    for(const [i,body] of [
+      "Співвідношення з територією\nТестова ділянка — частина території.\nПов’язані поняття\nОкреме поле; інше поняття.",
+      "Не плутати з\nПершим поняттям — опис першого; іншою групою — опис другого.\nПов’язані поняття\nПерше поняття; інша група.\nСтатус: тест."
+    ].entries()){
+      const id="АТ-00"+(i+1),file_id="file-"+version+i;
+      const m={id,title:"Тест "+i,volume:i+1,filename:"volume"+i,file_id};
+      files.set(file_id,id+" — "+m.title+"\n"+body.replace("частина",version+" частина"));
+      catalog.set(id,m);byFile.set(file_id,[m]);
+    }
+    const config={catalog,byFile,store:"synthetic",revisions:{catalog_sha1:"synthetic-"+version}};
+    const fake=async url=>{
+      requests.push(url);
+      const key=url.split("/").at(-2);
+      return {ok:!(broken&&key.endsWith("1")),status:503,json:async()=>({has_more:false,data:url.endsWith("/search")?[]:[{type:"text",text:files.get(key)}]})};
+    };
+    const service=oracleV03CreateRetrieval({OPENAI_API_KEY:"synthetic",ORACLE_VECTOR_STORE_ID:config.store},fake,config);
+    return {requests,service,run:async question=>{
+      const trace={reads:[],searches:[]};
+      const session=await oracleV03PrepareKnowledge(service,{question,history:[]},trace);
+      return {trace,k:session.knowledge};
+    }};
+  };
+  await test("index_definition_source_and_section",async()=>{
+    const {k,trace}=await fixtureIndex().run("тестової ділянки");
+    const r=trace.atlas_concepts.locations[0];
+    return r.id==="АТ-001"&&r.kind==="definition_candidate"&&r.section==="Співвідношення з територією"&&k.materials[0].text.includes(r.fragment)&&trace.searches.length===1;
+  });
+  await test("index_related_is_not_evidence",async()=>{
+    const {k}=await fixtureIndex().run("окреме поле");
+    return k.related_search_hints_not_evidence[0].id==="АТ-001"&&!oracleV03ReferenceIds(k).length&&!k.materials.length;
+  });
+  await test("index_contrast_one_read_two_terms",async()=>{
+    const {k,trace}=await fixtureIndex().run("Перше поняття та іншої групи");
+    return k.atlas_locations.length===2&&k.atlas_locations.every(x=>x.kind==="contrast"&&x.id==="АТ-002")&&trace.reads.length===1;
+  });
+  await test("index_no_link_for_plain_mention",async()=>{
+    const {k}=await fixtureIndex().run("частина території");
+    return !k.materials.length&&!k.related_search_hints_not_evidence;
+  });
+  await test("index_explicit_id_deduplication",async()=>{
+    const {trace}=await fixtureIndex().run("АТ-001 та тестова ділянка");
+    return trace.reads.length===1&&trace.atlas_concepts.locations[0].read==="already_requested";
+  });
+  await test("index_refresh_and_reuse",async()=>{
+    await fixtureIndex("old").service.conceptIndex();
+    const a=fixtureIndex("new"),b=fixtureIndex("new");
+    const fresh=await a.service.conceptIndex(),again=await b.service.conceptIndex();
+    return fresh.rows.some(x=>x.fragment.includes("new частина"))&&a.requests.length===2&&!b.requests.length&&fresh===again;
+  });
+  await test("index_partial_failure_keeps_search_and_retries",async()=>{
+    const {k,trace}=await fixtureIndex("retry",true).run("Тестова ділянка");
+    const fixed=await fixtureIndex("retry").service.conceptIndex();
+    return k.materials.length===1&&trace.searches.length===1&&trace.atlas_concepts.failed_volumes.join()==="2"&&!fixed.failed.length;
   });
   await test("exactly_two_procedures_and_no_recursion",async()=>{const order=[];const r=await oracleV03ProcedureCycle({}, {question:"МС-022",history:[]},{retrieval,model:async(p)=>{order.push(p);return p==="generation"?good:{decision:"accept",issues:[],result:good}}});return r.ok&&order.join(",")==="generation,control"&&JSON.stringify(r.diagnostics.primary_response)===JSON.stringify(good)});
   await test("control_failure_blocks_unverified_draft",async()=>{const order=[];const r=await oracleV03ProcedureCycle({}, {question:"МС-022"},{retrieval,model:async(p)=>{order.push(p);if(p==="control")throw Error("control_failure");return good}});return !r.ok&&r.answer!==good.answer&&order.join(",")==="generation,control"});
