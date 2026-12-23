@@ -406,11 +406,123 @@ function oracleV03CreateKnowledgeSession(retrieval,{budget=ORACLE_V03_CONTEXT_SA
   }
   return {knowledge,read,search,trace,capacity:()=>({characters:chars,safety_ceiling:budget})};
 }
+// K-03.1. Generate whole phrases in a shared case; never stem the query.
+// Columns: nominative, genitive, dative, accusative, instrumental, locative.
+function oracleV03TitleForms(title){
+  const words=title.split(" "),forms=new Set([title]);
+  const replaceEnd=(w,n,ends)=>ends.split(" ").map(e=>w.slice(0,w.length-n)+e);
+  const noun=w=>{
+    if(/ія$/u.test(w))return replaceEnd(w,2,"ія ії ії ію ією ії");
+    if(/ість$/u.test(w))return replaceEnd(w,4,"ість ості ості ість істю ості");
+    if(/ння$/u.test(w))return replaceEnd(w,1,"я я ю я ям і");
+    if(/а$/u.test(w)){
+      const loc=w.slice(0,-1).replace(/к$/u,"ц").replace(/г$/u,"з").replace(/х$/u,"с")+"і";
+      return [w,w.slice(0,-1)+"и",loc,w.slice(0,-1)+"у",w.slice(0,-1)+"ою",loc];
+    }
+    if(/е$/u.test(w))return replaceEnd(w,1,/ле$/u.test(w)?"е я ю е ем і":"е а у е ем і");
+    if(/ль$/u.test(w))return replaceEnd(w,1,"ь і і ь лю і");
+    if(/и$/u.test(w))return [w,w.slice(0,-1),w.slice(0,-1)+"ам",w,w.slice(0,-1)+"ами",w.slice(0,-1)+"ах"];
+    if(/[бвгґджзклмнпрстфхцчшщ]$/u.test(w)){
+      const oblique=w.replace(/г$/u,"з").replace(/к$/u,"ц").replace(/х$/u,"с");
+      return [w,[w+"а",w+"у"],w+"у",w,w+(/[жчшщ]$/u.test(w)?"ем":"ом"),[oblique+"і",w+"у"]];
+    }
+    return null;
+  };
+  const plural=w=>{
+    if(/ія$/u.test(w))return replaceEnd(w,1,"ї й ям ї ями ях");
+    if(/ість$/u.test(w))return replaceEnd(w,4,"ості остей остям ості остями остях");
+    if(/ль$/u.test(w))return replaceEnd(w,1,"і ей ям і ями ях");
+    if(/ле$/u.test(w))return replaceEnd(w,1,"я ів ям я ями ях");
+    if(/а$/u.test(w))return noun(w.slice(0,-1)+"и");
+    if(/[бвгґджзклмнпрстфхцчшщ]$/u.test(w))return replaceEnd(w,0,/[жчшщ]$/u.test(w)?"і ів ам і ами ах":"и ів ам и ами ах");
+    return null;
+  };
+  const adj={
+    "ий":"ий ого ому ий им ому","ій":"ій ього ьому ій ім ьому",
+    "а":"а ої ій у ою ій","е":"е ого ому е им ому",
+    "і":"і их им і ими их"
+  };
+  const add=(columns,tail)=>{
+    for(let i=0;i<6;i++){
+      let rows=[""];
+      for(const col of columns)rows=rows.flatMap(prefix=>[col[i]].flat().map(w=>prefix+w+" "));
+      for(const row of rows)forms.add((row+tail).trim());
+    }
+  };
+  if(!/^[а-яіїєґ' ]+$/u.test(title))return forms;
+  const columns=[],pluralColumns=[];
+  let head=0;
+  while(head+1<words.length){
+    const w=words[head],end=w.match(/(?:ий|ій|[аеі])$/u)?.[0];
+    if(!end||/(?:ого|ої|их|іх)$/u.test(words[head+1]))break;
+    if(end.length===1&&!/(?:н|в|ч|ш|т|ськ|цьк|зьк)[аеі]$/u.test(w))break;
+    pluralColumns.push(replaceEnd(w,end.length,end==="ій"?"і іх ім і іми іх":adj["і"]));
+    columns.push(replaceEnd(w,end.length,end==="і"&&/тні$/u.test(w)?"і іх ім і іми іх":adj[end]));
+    head++;
+  }
+  const n=noun(words[head]),p=plural(words[head]),tail=words.slice(head+1).join(" ");
+  if(n)add([...columns,n],tail);
+  if(p)add([...pluralColumns,p],tail);
+  return forms;
+}
+function oracleV03AtlasTitles(question,catalog){
+  const normalize=s=>s.normalize("NFC").toLowerCase().replace(/[’ʼ‘\x60]/gu,"'").replace(/проєкт/gu,"проект").replace(/\s+/gu," ").trim();
+  const index=new Map();
+  let max=0;
+  for(const m of catalog.values()){
+    if(!m.volume)continue;
+    const title=normalize(m.title),base=title.replace(/\s+\([^()]+\)$/u,"");
+    const variants=oracleV03TitleForms(base);
+    variants.add(title);
+    for(const form of variants){
+      if(!index.has(form))index.set(form,new Set());
+      index.get(form).add(m.id);
+      max=Math.max(max,form.length);
+    }
+  }
+  const q=normalize(question),tokens=[...q.matchAll(/[\p{L}\p{M}\p{N}_]+(?:['-][\p{L}\p{M}\p{N}_]+)*/gu)];
+  const hits=[];
+  let covered=0;
+  for(let i=0;i<tokens.length;i++){
+    const start=tokens[i].index;
+    let best=null;
+    for(let j=i;j<tokens.length;j++){
+      let end=tokens[j].index+tokens[j][0].length;
+      if(q[end]===")"&&q.slice(start,end).includes("("))end++;
+      if(end-start>max)break;
+      const text=q.slice(start,end),ids=index.get(text);
+      if(ids)best={start,end,text,ids:[...ids],status:ids.size===1?"matched":"ambiguous"};
+    }
+    if(!best)continue;
+    if(best.end<=covered)best.status="nested";
+    else if(start<covered){
+      best.status="ambiguous";
+      for(let k=hits.length-1;k>=0&&hits[k].start>=start-max;k--){
+        if(hits[k].end>start&&hits[k].status==="matched")hits[k].status="ambiguous";
+      }
+    }
+    covered=Math.max(covered,best.end);
+    hits.push(best);
+  }
+  return hits;
+}
+
 async function oracleV03PrepareKnowledge(retrieval,input,trace=null){
   const session=oracleV03CreateKnowledgeSession(retrieval,{trace});
   const explicit=[...new Set([...input.question.matchAll(/(?:РМС-\d{2}|МС-\d{3}|АТ-\d{3}|СМ-\d{3}|АМ-\d{3})/gu)].map(x=>x[0]))];
   if(explicit.length>12)throw Error("too_many_explicit_materials");
   for(const id of explicit)await session.read(id,"initial");
+  const titles=oracleV03AtlasTitles(input.question,session.knowledge.catalog);
+  if(trace)trace.atlas_titles=titles;
+  const seen=new Set(explicit);
+  for(const hit of titles){
+    if(hit.status!=="matched")continue;
+    const id=hit.ids[0];
+    if(seen.has(id)){hit.read="already_requested";continue}
+    seen.add(id);
+    const result=await session.read(id,"initial");
+    hit.read=result.ok?"complete":result.code;
+  }
   await session.search(input.question,"initial");
   if(input.history.length){
     // Bounded initial search seed only; both procedures still receive the entire original dialogue.
@@ -689,6 +801,41 @@ async function oracleV03ProcedureSmoke(){
   await test("atlas_unique_within_one_article",async()=>{
     const {hit,result}=await atlasSession(evidence+" 1");
     return hit.atlas==="unique"&&result.allowed_reference_ids.join()==="АТ-002";
+  });
+  const recognized=(q,c=ORACLE_V03_CATALOG)=>oracleV03AtlasTitles(q,c).filter(x=>x.status==="matched").map(x=>x.ids[0]).join();
+  await test("title_fixture_roundtrip",()=>[...ORACLE_V03_CATALOG.values()].filter(m=>m.volume).every(m=>recognized(m.title)===m.id));
+  await test("title_case_and_number",()=>recognized("керуючими нормами, гарантованих майбутніх потреб, кластерних громад")=== "АТ-011,АТ-160,АТ-013");
+  await test("title_preserve_dependent_words",()=>recognized("несучої здатності території та зони антропогенного впливу")==="АТ-015,АТ-179");
+  await test("title_spelling_and_apostrophe",()=>recognized("ПРОЕКТНОЇ   цифрової копії, цифрового економічного об'єкта")==="АТ-004,АТ-006");
+  await test("title_nested_independent_occurrences",()=>recognized("Проєктна цифрова копія та цифрова копія")==="АТ-004,АТ-003");
+  await test("title_no_substrings_or_mixed_cases",()=>recognized("кластерний, фрактальна економіки, кластерної громадою, міжкластерна, цифрова. Копія")==="");
+  await test("title_no_inferred_alias",()=>recognized("агрозона та стаціонарне поле")==="");
+  await test("title_crossing_ambiguous",()=>oracleV03AtlasTitles("фрактальна економіка капіталу",ORACLE_V03_CATALOG).filter(x=>x.status==="ambiguous").length===2);
+  await test("title_collision_does_not_read",async()=>{
+    const catalog=new Map(["АТ-001","АТ-002"].map(id=>[id,{id,title:"Тестова назва",volume:1}]));
+    const trace={searches:[],reads:[]};
+    await oracleV03PrepareKnowledge({...retrieval,config:{catalog},semantic:async()=>({hits:[]})},{question:"Тестова назва",history:[]},trace);
+    return trace.reads.length===0&&trace.atlas_titles[0].status==="ambiguous"&&trace.atlas_titles[0].ids.length===2;
+  });
+  await test("title_explicit_priority_and_query_preserved",async()=>{
+    const trace={searches:[],reads:[]},question="Кластера, кластер, АТ-013 та кластерна громада";
+    const s=await oracleV03PrepareKnowledge(retrieval,{question,history:[]},trace);
+    return trace.reads.map(x=>x.id).join()==="АТ-013,АТ-014"&&trace.searches[0].query===question&&s.knowledge.excerpts.length===1&&!Object.hasOwn(s.knowledge,"atlas_titles");
+  });
+  await test("title_read_failure_keeps_search",async()=>{
+    const trace={searches:[],reads:[]};
+    const s=await oracleV03PrepareKnowledge({...retrieval,address:async()=>{throw Error("unavailable")}},{question:"Кластер",history:[]},trace);
+    return trace.atlas_titles[0].read==="address_read_failed"&&s.knowledge.excerpts.length===1;
+  });
+  await test("title_visible_to_both_procedures",async()=>{
+    const seen=[];
+    const model=async(phase,task,input)=>{
+      seen.push(input.knowledge.materials.some(m=>m.id==="АТ-014"&&m.blocks[0].text===evidence));
+      const draft={...good,sources:[]};
+      return phase==="generation"?draft:{decision:"accept",issues:[],result:draft};
+    };
+    const result=await oracleV03ProcedureCycle({},{question:"Кластер"},{retrieval,model});
+    return result.ok&&seen.join()==="true,true"&&!result.diagnostics.retrieval_trace;
   });
   await test("exactly_two_procedures_and_no_recursion",async()=>{const order=[];const r=await oracleV03ProcedureCycle({}, {question:"МС-022",history:[]},{retrieval,model:async(p)=>{order.push(p);return p==="generation"?good:{decision:"accept",issues:[],result:good}}});return r.ok&&order.join(",")==="generation,control"&&JSON.stringify(r.diagnostics.primary_response)===JSON.stringify(good)});
   await test("control_failure_blocks_unverified_draft",async()=>{const order=[];const r=await oracleV03ProcedureCycle({}, {question:"МС-022"},{retrieval,model:async(p)=>{order.push(p);if(p==="control")throw Error("control_failure");return good}});return !r.ok&&r.answer!==good.answer&&order.join(",")==="generation,control"});
