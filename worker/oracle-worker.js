@@ -338,6 +338,7 @@ function oracleV03Input(input){
 // Operational safety ceiling, not a rule for deciding which episteme is relevant.
 const ORACLE_V03_CONTEXT_SAFETY_CHARS=360000;
 const ORACLE_V03_MAX_TOOL_ROUNDS=4;
+const ORACLE_V03_BATCH_MAX=12;
 // K-01: keep administrative data outside knowledge and model input.
 function oracleV03TraceInput(trace,row,view,ids){
   // Only collect source blocks from the initial view or the latest tool result.
@@ -364,17 +365,51 @@ function oracleV03CreateKnowledgeSession(retrieval,{budget=ORACLE_V03_CONTEXT_SA
   const referenceIds=()=>oracleV03ReferenceIds(knowledge);
   const materialView=(m,i)=>({id:m.id,title:m.title,complete_parsed_content:true,blocks:oracleV03EvidenceBlocks(m.text,"F"+(i+1))});
   const excerptView=(m,i)=>({id:m.id,filename:m.filename,score:m.score,blocks:oracleV03EvidenceBlocks(m.text,"S"+(i+1))});
-  async function read(id,phase){
-    const result=await readMaterial(id,phase);
-    trace?.reads.push({phase,id:typeof id==="string"?id:null,status:result.already_supplied?"already_supplied":result.ok?"complete":result.code});
+  // K-04.4: fetch independently, then commit in request order. Network
+  // completion order must never determine block IDs or budget allocation.
+  async function load(id){
+    const start=Date.now();
+    let content,failed=false;
+    try{
+      if(typeof id==="string"&&retrieval.lookup(id)&&!knowledge.materials.some(m=>m.id===id))
+        content=await retrieval.address(id);
+    }catch{failed=true}
+    return {content,failed,duration_ms:Date.now()-start};
+  }
+  function commit(id,phase,loaded,batch=null){
+    const result=readMaterial(id,phase,loaded);
+    const status=result.already_supplied?"already_supplied":result.ok?"complete":result.code;
+    trace?.reads.push({phase,id:typeof id==="string"?id:null,status,batch,duration_ms:loaded.duration_ms});
     return result;
   }
-  async function readMaterial(id,phase){
+  async function read(id,phase){
+    return commit(id,phase,await load(id));
+  }
+  async function readMany(ids,phase){
+    if(!Array.isArray(ids)||!ids.length||ids.length>ORACLE_V03_BATCH_MAX||
+      ids.some(id=>typeof id!=="string"||!id.trim()||id.length>64))
+      return {ok:false,code:"invalid_material_batch",max_ids:ORACLE_V03_BATCH_MAX};
+    const start=Date.now(),unique=[...new Set(ids)];
+    const loaded=await Promise.all(unique.map(load));
+    const batch=trace?(trace.batches??=[]).length+1:null;
+    const materials=[],results=[];
+    for(const [i,id] of unique.entries()){
+      const r=commit(id,phase,loaded[i],batch);
+      if(r.material)materials.push(r.material);
+      results.push({id,status:r.already_supplied?"already_supplied":r.ok?"complete":r.code});
+    }
+    const successes=results.filter(r=>r.status==="complete"||r.status==="already_supplied").length;
+    const status=successes===unique.length?"complete":successes?"partial":"failed";
+    trace?.batches.push({batch,phase,ids:unique,duplicates:ids.length-unique.length,status,duration_ms:Date.now()-start});
+    return {ok:successes>0,...(!successes?{code:"material_batch_failed"}:{}),status,results,materials,
+      allowed_reference_ids:referenceIds(),limitations:knowledge.limitations.slice()};
+  }
+  function readMaterial(id,phase,loaded){
     if(typeof id!=="string"||!retrieval.lookup(id)){if(typeof id==="string"&&/^(?:РМС-\d{2}|МС-\d{3}|АТ-\d{3}|СМ-\d{3}|АМ-\d{3})$/u.test(id)&&!knowledge.unknown_ids.includes(id))knowledge.unknown_ids.push(id);return limit("unknown_material",null)}
     const existing=knowledge.materials.findIndex(m=>m.id===id);
     if(existing>=0)return {ok:true,already_supplied:true,id,allowed_reference_ids:referenceIds()};
-    let a;
-    try{a=await retrieval.address(id)}catch(e){knowledge.access_log.push({phase,operation:"read",id,status:"failed"});return limit("address_read_failed",id)}
+    const a=loaded.content;
+    if(loaded.failed){knowledge.access_log.push({phase,operation:"read",id,status:"failed"});return limit("address_read_failed",id)}
     if(!a||a.material_id!==id||typeof a.text!=="string"||!a.text.trim()||a.complete_parsed_content===false)return limit("incomplete_address_content",id);
     size(id,a.text.length,false);
     if(chars+a.text.length>budget){
@@ -389,10 +424,11 @@ function oracleV03CreateKnowledgeSession(retrieval,{budget=ORACLE_V03_CONTEXT_SA
     return {ok:true,material:materialView(m,knowledge.materials.length-1),allowed_reference_ids:referenceIds()};
   }
   async function search(query,phase){
+    const started=Date.now();
     const audit=trace?{phase,query,status:"started",hits:[],duplicates:[]}:null;
     trace?.searches.push(audit);
     const result=await searchCorpus(query,phase,audit);
-    if(audit)audit.status=result.ok?"complete":result.code;
+    if(audit){audit.status=result.ok?"complete":result.code;audit.duration_ms=Date.now()-started}
     return result;
   }
   async function searchCorpus(query,phase,audit){
@@ -442,7 +478,7 @@ function oracleV03CreateKnowledgeSession(retrieval,{budget=ORACLE_V03_CONTEXT_SA
     knowledge.access_log.push({phase,operation:"search",status:"complete",hits:hits.length});
     return {ok:true,matches,excerpts:added,allowed_reference_ids:referenceIds(),limitations:knowledge.limitations.slice()};
   }
-  return {knowledge,read,search,trace,capacity:()=>({characters:chars,safety_ceiling:budget})};
+  return {knowledge,read,readMany,search,trace,capacity:()=>({characters:chars,safety_ceiling:budget})};
 }
 // K-03.1. Generate whole phrases in a shared case; never stem the query.
 // Columns: nominative, genitive, dative, accusative, instrumental, locative.
@@ -777,7 +813,7 @@ function oracleV03Navigation(session,links,anchors){
       log.push({phase,initial,items:changed});
     }
     return initial?{navigation_not_evidence:{
-      usage:"Порядок орієнтовний. Обирай потрібні матеріали через read_material за id. Збіги термінів є пошуковими підказками. Посилатися можна лише за allowed_reference_ids та evidence.",
+      usage:"Порядок орієнтовний. Обирай потрібні матеріали через read_material або read_materials за id. Збіги термінів є пошуковими підказками. Посилатися можна лише за allowed_reference_ids та evidence.",
       items:changed
     }}:{navigation_updates_not_evidence:changed};
   };
@@ -849,7 +885,8 @@ async function oracleV03PrepareKnowledge(retrieval,input,trace=null){
   const session=oracleV03CreateKnowledgeSession(retrieval,{trace});
   const explicit=[...new Set([...input.question.matchAll(/(?:РМС-\d{2}|МС-\d{3}|АТ-\d{3}|СМ-\d{3}|АМ-\d{3})/gu)].map(x=>x[0]))];
   if(explicit.length>12)throw Error("too_many_explicit_materials");
-  for(const id of explicit)await session.read(id,"initial");
+  if(explicit.length>1)await session.readMany(explicit,"initial");
+  else if(explicit.length)await session.read(explicit[0],"initial");
   const titles=oracleV03AtlasTitles(input.question,session.knowledge.catalog);
   if(trace)trace.atlas_titles=titles;
   const seen=new Set(explicit);
@@ -900,7 +937,7 @@ function oracleV03ReferenceError(code,reason,collection,index,id){
   return e;
 }
 const ORACLE_V03_ASSESSMENT_RULES=[
-  "Перед формуванням відповіді оціни достатність знань саме для запитаного пояснення або порівняння. Перевір передумови, проміжні зв’язки, умови застосування та можливі суперечності. Глибину визначай за запитом. Якщо знань достатньо, заверши без додаткових викликів. За істотної прогалини самостійно добери матеріали через read_material або search_corpus, поки це доречно й доступно.",
+  "Перед формуванням відповіді оціни достатність знань саме для запитаного пояснення або порівняння. Перевір передумови, проміжні зв’язки, умови застосування та можливі суперечності. Глибину визначай за запитом. Якщо знань достатньо, заверши без додаткових викликів. За істотної прогалини самостійно добери матеріали через read_material, read_materials або search_corpus, поки це доречно й доступно.",
   "Залучай загальні знання для пошуку, порівняння та критичної перевірки зі збереженням вихідних умов МС. Не приписуй автору власні пояснення мотивів чи переваг. У відповіді явно розрізняй статуси там, де їх можна сплутати, включно із заголовками й описами джерел.",
   "assessment містить лише короткі перевірні результати. subject — предмет запиту. claims — ключові змістові твердження відповіді, кожне зі стислим statement. author — пряме авторське положення, deduction — необхідний наслідок зафіксованих положень, hypothesis — припущення або умовний висновок, external — зовнішнє знання. Для author і deduction надай в evidence_ids точні evidence_id блоків корпусу, що містять положення або передумови. Для external залиш порожній масив. Для hypothesis можна позначити опорні блоки. Не вигадуй джерел.",
   "gaps — конкретні невирішені прогалини, які обмежують відповідь на цей запит. Якщо їх немає, gaps=[] і understanding=sufficient. Якщо вони залишилися, understanding=limited, назви межу й у відповіді. Відрізняй брак даних у доступних матеріалах від доведеної відсутності в корпусі. Не вважай брак практичної перевірки прогалиною, якщо запитано лише проектний принцип. Без змістових тверджень claims=[] допустимо."
@@ -962,12 +999,13 @@ const ORACLE_V03_COMMON_PROCEDURE_RULES=[
   "Розрізняй призначення епістем, Атласу, РМС, СМ і АМ. Синтезуй фактично надані знання, не підміняй авторські положення загальними знаннями чи власними висновками.",
   "Не вважай сам факт наявності пошукового збігу доказом релевантності. Не використовуй невідомі ідентифікатори як встановлені джерела.",
   "Недостатність розуміння предмета і відсутність практичної верифікації проектного рішення — різні стани. Якщо проектний принцип зрозумілий з авторського корпусу, розкрий його повноцінно; окремо познач, що очікуваний ефект не перевірено. Не встановлюй limited лише тому, що немає експериментальних результатів, якщо предмет запиту є проектним або теоретичним. Якщо після необхідного пошуку та адресного читання знань справді недостатньо для розуміння, прямо поясни це: ти лише інтерфейс Моделі середовища; обмеж відповідний висновок і надай релевантні опрацьовані матеріали.",
-  "Пошукові витяги є засобом виявлення релевантних матеріалів. Самостійно визначай необхідність цілісного адресного читання епістем за предметом і контекстом запиту, а не за їх обсягом чи місцем у результатах пошуку. Якщо предмет потребує синтезу або витяг не розкриває визначальних властивостей, меж чи відношень, звернись до повного тексту відповідного матеріалу через read_material. За недостатності пошуку використай search_corpus з предметним уточненням. Обидві процедури мають доступ до цих функцій. Після отримання текстів продовжуй ту саму процедуру. Не заявляй, що текст опрацьовано повністю, якщо отримав лише витяг або повідомлення про технічне обмеження. За вичерпання технічної можливості розрізняй обмеження доступу та змістову невизначеність.",
+  "Пошукові витяги є засобом виявлення релевантних матеріалів. Самостійно визначай необхідність цілісного адресного читання епістем за предметом і контекстом запиту, а не за їх обсягом чи місцем у результатах пошуку. Якщо предмет потребує синтезу або витяг не розкриває визначальних властивостей, меж чи відношень, звернись до повного тексту відповідного матеріалу через read_material. Якщо вже встановлено потребу в кількох матеріалах, запитай їх разом через read_materials у порядку пріоритету. Перевір статус кожного матеріалу. За недостатності пошуку використай search_corpus з предметним уточненням. Обидві процедури мають доступ до цих функцій. Після отримання текстів продовжуй ту саму процедуру. Не заявляй, що текст опрацьовано повністю, якщо отримав лише витяг або повідомлення про технічне обмеження. За вичерпання технічної можливості розрізняй обмеження доступу та змістову невизначеність.",
   "У sources вкажи матеріали, на яких безпосередньо ґрунтується відповідь; у further_reading — матеріали для поглибленого вивчення. Для кожного вкажи ідентифікатор матеріалу, конкретний аспект і в полі evidence точний evidence_id одного релевантного блока з текстом цього матеріалу. Не переписуй цитату: програмний код встановлює точний текст за evidence_id. Не вигадуй URL і не пиши URL у відповіді чи описі аспекту. Ідентифікатори без доказового фрагмента не допускаються. Невстановлена стаття Атласу не є ідентифікованим джерелом.",
   "Для sources і further_reading використовуй виключно точні ідентифікатори зі списку allowed_reference_ids, актуалізованого результатами звернень до корпусу. Не посилайся на статті, лише згадані у тексті іншого джерела, якщо їх власного тексту не надано. Кожен ідентифікатор може бути лише один раз у кожній колекції; кілька аспектів одного джерела об'єднуй. Aspect має бути непорожнім, до 800 символів, без URL. Обирай існуючий evidence_id, що належить саме зазначеному матеріалу; перевір змістову відповідність блока аспекту. Не використовуй блок іншого матеріалу і не вигадуй ідентифікатор блока. За відсутності придатних джерел залиш відповідну колекцію порожньою та обмеж висновки.",
   "Відповідь українською, якщо співрозмовник не просить іншу мову. Використовуй погоджене написання проект, проектування, проектний через е."
 ].join("\n");
 const ORACLE_V03_RETRIEVAL_TOOLS=[
+  {type:"function",name:"read_materials",description:"Read up to "+ORACLE_V03_BATCH_MAX+" identified materials together in priority order. Returns new evidence blocks once and the status for each distinct ID, including partial failures.",strict:true,parameters:oracleV03Obj({ids:{type:"array",items:oracleV03String}})},
   {type:"function",name:"read_material",description:"Read the complete parsed text of an identified author material. Use when its contents or relations are needed, especially for synthesis. Returns lossless numbered evidence blocks or a technical limitation.",strict:true,parameters:oracleV03Obj({id:oracleV03String})},
   {type:"function",name:"search_corpus",description:"Search the author corpus for relevant materials using a focused question or subject. Results identify candidate materials and actual excerpts.",strict:true,parameters:oracleV03Obj({query:oracleV03String})}
 ];
@@ -1002,11 +1040,13 @@ function oracleV03MakeModel(env,calls,fetcher=fetch,config=oracleV03FixtureConfi
       const req=requests[0];if(typeof req.call_id!=="string"||!req.call_id)throw Error("invalid_tool_call_id");
       let args;try{args=JSON.parse(req.arguments)}catch(e){args=null}
       let result;
+      const retrievalStarted=Date.now();
       if(req.name==="read_material"&&args&&Object.keys(args).length===1)result=await session.read(args.id,phase);
+      else if(req.name==="read_materials"&&args&&Object.keys(args).length===1)result=await session.readMany(args.ids,phase);
       else if(req.name==="search_corpus"&&args&&Object.keys(args).length===1)result=await session.search(args.query,phase);
       else result={ok:false,code:"invalid_retrieval_tool_request"};
       if(result.ok&&session.navigation)Object.assign(result,session.navigation(phase,false));
-      row.retrieval={operation:req.name,status:result.ok?"completed":result.code,id:req.name==="read_material"&&config.catalog.has(args?.id)?args.id:null};
+      row.retrieval={operation:req.name,duration_ms:Date.now()-retrievalStarted,status:result.status??(result.ok?"completed":result.code),id:req.name==="read_material"&&config.catalog.has(args?.id)?args.id:null};
       // Preserve all response items (including encrypted reasoning) for stateless continuation.
       conversation.push(...output,{type:"function_call_output",call_id:req.call_id,output:JSON.stringify(result)});
     }
@@ -1418,6 +1458,80 @@ async function oracleV03ProcedureSmoke(){
     const r=await oracleV03ProcedureCycle({}, {question:"МС-022"},{retrieval,model:async p=>p==="generation"?good:
       {decision:"correct",issues:["Тест"],result:assess("author",["F2-1"])}});
     return !r.ok&&r.error==="assessment_unknown_basis"&&r.answer!==good.answer;
+  });
+  const batchIds=["МС-022","МС-029","МС-031"];
+  await test("batch_parallel_and_stable_order",async()=>{
+    const pending=[];
+    const s=oracleV03CreateKnowledgeSession({...retrieval,address:id=>new Promise(resolve=>pending.push(()=>resolve({material_id:id,title:id,text:evidence})))});
+    const result=s.readMany(batchIds,"generation");
+    if(pending.length!==3)return false;
+    pending.reverse().forEach(f=>f());
+    const r=await result;
+    return r.status==="complete"&&r.materials.every((m,i)=>m.id===batchIds[i]&&m.blocks[0].evidence_id==="F"+(i+1)+"-1");
+  });
+  await test("batch_dedup_and_timing",async()=>{
+    const trace={reads:[],searches:[]},calls=[];
+    const s=oracleV03CreateKnowledgeSession({...retrieval,address:id=>{calls.push(id);return retrieval.address(id)}},{trace});
+    await s.read(batchIds[0],"generation");
+    const r=await s.readMany([...batchIds,batchIds[1]],"control");
+    await s.search("Тест","control");
+    return calls.join()===batchIds.join()&&r.materials.length===2&&r.results[0].status==="already_supplied"&&
+      trace.batches[0].duplicates===1&&trace.batches[0].duration_ms>=0&&trace.reads.every(x=>x.duration_ms>=0)&&trace.searches[0].duration_ms>=0;
+  });
+  await test("batch_partial_failure_and_retry",async()=>{
+    let fail=true;
+    const s=oracleV03CreateKnowledgeSession({...retrieval,address:async id=>{if(fail&&id===batchIds[1])throw Error("synthetic");return retrieval.address(id)}});
+    const r=await s.readMany(batchIds,"generation");fail=false;
+    const retry=await s.read(batchIds[1],"control");
+    return r.ok&&r.status==="partial"&&r.results[1].status==="address_read_failed"&&r.allowed_reference_ids.join()==="МС-022,МС-031"&&
+      r.materials[1].blocks[0].evidence_id==="F2-1"&&retry.material.blocks[0].evidence_id==="F3-1"&&!s.knowledge.limitations.length;
+  });
+  await test("batch_budget_respects_priority",async()=>{
+    const s=oracleV03CreateKnowledgeSession(retrieval,{budget:evidence.length});
+    const r=await s.readMany(batchIds,"generation");
+    return r.status==="partial"&&r.allowed_reference_ids.join()==="МС-022"&&r.results[2].status==="technical_context_capacity"&&s.capacity().characters===evidence.length;
+  });
+  await test("batch_invalid_shape_and_size",async()=>{
+    const s=oracleV03CreateKnowledgeSession(retrieval);
+    for(const ids of [null,[],[1],[" "],new Array(ORACLE_V03_BATCH_MAX+1).fill("МС-022")]){
+      if((await s.readMany(ids,"generation")).code!=="invalid_material_batch")return false;
+    }
+    return !s.knowledge.materials.length;
+  });
+  await test("batch_failed_no_evidence",async()=>{
+    const s=oracleV03CreateKnowledgeSession({...retrieval,address:async id=>({material_id:id,text:evidence,complete_parsed_content:false})});
+    const r=await s.readMany(["МС-999","МС-022"],"control");
+    return !r.ok&&!r.materials.length&&!r.allowed_reference_ids.length&&r.results.map(x=>x.status).join()==="unknown_material,incomplete_address_content";
+  });
+  await test("batch_same_volume_one_download",async()=>{
+    let downloads=0;
+    const config={store:"synthetic",catalog:new Map(rows.map(r=>[r.id,r])),byFile:new Map([["file-synthetic",rows]])};
+    const fake=async()=>{downloads++;return {ok:true,json:async()=>({data:[{type:"text",text:articles.join("\n")}],has_more:false})}};
+    const s=oracleV03CreateKnowledgeSession(oracleV03CreateRetrieval({OPENAI_API_KEY:"synthetic",ORACLE_VECTOR_STORE_ID:config.store},fake,config));
+    const r=await s.readMany(rows.map(x=>x.id),"generation");
+    return downloads===1&&r.materials.length===3&&r.materials.every((m,i)=>m.blocks[0].text===articles[i]);
+  });
+  await test("batch_explicit_initial_order",async()=>{
+    const trace={reads:[],searches:[]};
+    const s=await oracleV03PrepareKnowledge(retrieval,{question:batchIds.join(", "),history:[]},trace);
+    return s.knowledge.materials.map(m=>m.id).join()===batchIds.join()&&trace.batches[0].phase==="initial"&&trace.searches.length===1;
+  });
+  await test("batch_single_continuation_both_phases",async()=>{
+    for(const phase of ["generation","control"]){
+      const trace={reads:[],searches:[],inputs:[],blocks:{}},calls=[],payloads=[];
+      const s=oracleV03CreateKnowledgeSession(retrieval,{trace});
+      const fake=async(u,i)=>{
+        payloads.push(JSON.parse(i.body));
+        const item=payloads.length===1?{type:"function_call",call_id:"batch",name:"read_materials",arguments:JSON.stringify({ids:batchIds})}:
+          {type:"message",role:"assistant",content:[{type:"output_text",text:"{}"}]};
+        return {ok:true,status:200,json:async()=>({status:"completed",output:[item]})};
+      };
+      const model=oracleV03MakeModel({OPENAI_API_KEY:"synthetic"},calls,fake);
+      await model(phase,"Тест",{knowledge:oracleV03EvidenceView(s.knowledge),allowed_reference_ids:[]},ORACLE_V03_ANSWER_SCHEMA,s);
+      if(payloads.length!==2||JSON.parse(payloads[1].input.at(-1).output).materials.length!==3||
+        trace.inputs[1].evidence.join()!=="F1-1,F2-1,F3-1"||calls[0].retrieval.duration_ms<0||trace.batches[0].phase!==phase)return false;
+    }
+    return true;
   });
   await test("exactly_two_procedures_and_no_recursion",async()=>{const order=[];const r=await oracleV03ProcedureCycle({}, {question:"МС-022",history:[]},{retrieval,model:async(p)=>{order.push(p);return p==="generation"?good:{decision:"accept",issues:[],result:good}}});return r.ok&&order.join(",")==="generation,control"&&JSON.stringify(r.diagnostics.primary_response)===JSON.stringify(good)});
   await test("control_failure_blocks_unverified_draft",async()=>{const order=[];const r=await oracleV03ProcedureCycle({}, {question:"МС-022"},{retrieval,model:async(p)=>{order.push(p);if(p==="control")throw Error("control_failure");return good}});return !r.ok&&r.answer!==good.answer&&order.join(",")==="generation,control"});
