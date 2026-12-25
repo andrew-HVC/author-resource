@@ -326,20 +326,82 @@ function oracleV03SignificancePlan(research){
   return plan;
 }
 
+// K-06.3. References identify where a premise arose, never its proof.
+const ORACLE_V03_PREMISE_RULES=[
+  "Перевір передумови запитання (Q), реплік історії (H1, H2… у порядку input.history) і кожного власного пошуку (R1, R2… за search_id). У source_text наведи короткий дослівний фрагмент відповідного тексту. У statement окремо сформулюй передумову.",
+  "Перед пошуком перевір, чи не закладено у формулювання непідтверджену назву, тотожність, причинність або узагальнення. Шукай також за предметом без спірного припущення. У neutral_search_ids вкажи лише пошуки без передумов. Для решти зафіксуй усі істотні передумови.",
+  "confirmed і rejected обґрунтуй через claim_ids. Відсутність підтвердження сама по собі залишає передумову open. Якщо невизначеність обмежує відповідь, зафіксуй прогалину. Попередня відповідь і пошуковий запит не є доказами."
+].join("\n");
+const ORACLE_V03_TERM_RULES=[
+  "Перевіряй обсяг понять у всьому викладі, включно з перефразуваннями, заголовками, описами джерел, плашками та питаннями. Збережи уточнення, предмет і межі застосування у scope. Не поширюй назву частини на ціле.",
+  "term — назва, яку перевіряєш. Для confirmed і restricted у attested_forms наведи засвідчені в evidence_ids словоформи або повні вужчі назви. За розриву визначення додай суміжні блоки. Збіг слів сам по собі не доводить тотожності понять.",
+  "Для unverified залиш attested_forms порожнім. Не приписуй таку назву автору. У claim_ids познач положення, до яких стосується перевірка."
+].join("\n");
+
+function oracleV03CheckPremises(research,knowledge,input,byId,refs){
+  const searches=knowledge.researchSearches||new Map();
+  const neutral=new Set(research.neutral_search_ids),reviewed=new Set();
+  if(neutral.size!==research.neutral_search_ids.length)throw Error("research_duplicate_search");
+  for(const id of neutral)if(!searches.has(id))throw Error("research_unknown_search");
+  for(const a of research.assumptions){
+    const id=a.source_id;
+    let source;
+    if(a.origin==="question"&&id==="Q")source=input?.question;
+    if(a.origin==="history"&&/^H[1-9]\d*$/.test(id))source=input?.history?.[Number(id.slice(1))-1]?.content;
+    if(a.origin==="search"){
+      if(neutral.has(id))throw Error("research_search_conflict");
+      source=searches.get(id);
+      reviewed.add(id);
+    }
+    if(typeof source!=="string"||!oracleV03Normalize(source).includes(oracleV03Normalize(a.source_text)))
+      throw Error("research_premise_source");
+    refs(a.claim_ids,a.status==="open"?0:1);
+    if(a.status!=="open"&&a.claim_ids.every(id=>byId.get(id).kind==="hypothesis"))
+      throw Error("research_premise_hypothesis");
+  }
+  for(const id of searches.keys())if(!neutral.has(id)&&!reviewed.has(id))throw Error("research_unreviewed_search");
+}
+
+// Match only consecutive blocks of the same full text or the same excerpt.
+// The order in which the model cited them is immaterial.
+function oracleV03CheckTermForms(term,index){
+  const forms=term.attested_forms;
+  if((term.status==="unverified")!==(forms.length===0))throw Error("research_term_status");
+  if(!forms.length)return;
+  const selected=new Set(term.evidence_ids),runs=[];
+  for(const id of selected){
+    const [prefix,n]=id.split("-");
+    if(selected.has(prefix+"-"+(Number(n)-1)))continue;
+    let text=index.get(id).text;
+    for(let i=Number(n)+1;selected.has(prefix+"-"+i);i++)text+=index.get(prefix+"-"+i).text;
+    runs.push(oracleV03TermKey(text));
+  }
+  for(const form of forms){
+    const key=oracleV03TermKey(form);
+    if(!/[\p{L}\p{N}]/u.test(key))throw Error("research_term_form");
+    const escaped=key.replace(/[.*+?^${}()|[\]\\]/g,"\\$&");
+    const match=new RegExp("(?<![\\p{L}\\p{N}])"+escaped+"(?![\\p{L}\\p{N}])","u");
+    if(!runs.some(text=>match.test(text)))throw Error("research_term_form");
+  }
+}
+
 const ORACLE_V03_RESEARCH_SCHEMA=(()=>{
   const list=items=>({type:"array",items});
   const choice=(...values)=>({type:"string",enum:values});
   const ids=list(oracleV03String);
   return oracleV03Obj({
     subject:oracleV03String,intent:oracleV03String,
-    assumptions:list(oracleV03Obj({
+    neutral_search_ids:ids,
+    assumptions:{description:ORACLE_V03_PREMISE_RULES,...list(oracleV03Obj({
+      source_id:oracleV03String,source_text:oracleV03String,
       statement:oracleV03String,origin:choice("question","history","search"),
       status:choice("confirmed","rejected","open"),claim_ids:ids
-    })),
-    terminology:list(oracleV03Obj({
+    }))},
+    terminology:{description:ORACLE_V03_TERM_RULES,...list(oracleV03Obj({
+      attested_forms:ids,claim_ids:ids,
       term:oracleV03String,scope:oracleV03String,
       status:choice("confirmed","restricted","unverified"),evidence_ids:ids
-    })),
+    }))},
     claims:list(oracleV03Obj({
       id:oracleV03String,statement:oracleV03String,kind:choice(...ORACLE_V03_CLAIM_KINDS),
       significance:{...choice("essential","explanatory","related"),description:ORACLE_V03_SIGNIFICANCE_RULES},
@@ -362,7 +424,7 @@ const ORACLE_V03_RESEARCH_SCHEMA=(()=>{
   });
 })();
 
-function oracleV03ValidateResearch(research,knowledge){
+function oracleV03ValidateResearch(research,knowledge,input){
   // Check the same closed schema used for structured output, including nested
   // objects. Proof of a reference's existence is not proof of its meaning.
   function check(value,schema){
@@ -381,7 +443,7 @@ function oracleV03ValidateResearch(research,knowledge){
     }
   }
   check(research,ORACLE_V03_RESEARCH_SCHEMA);
-  const {claims,assumptions,terminology,relations,conflicts,gaps,understanding}=research;
+  const {claims,terminology,relations,conflicts,gaps,understanding}=research;
   if((understanding==="limited")!==(gaps.length>0))throw Error("research_gap_mismatch");
   oracleV03SignificancePlan(research);
 
@@ -422,8 +484,12 @@ function oracleV03ValidateResearch(research,knowledge){
     }
   }
   if(ready.length!==claims.length)throw Error("research_circular_basis");
-  for(const a of assumptions)refs(a.claim_ids,a.status==="open"?0:1);
-  for(const t of terminology)evidence(t.evidence_ids,t.status!=="unverified");
+  oracleV03CheckPremises(research,knowledge,input,byId,refs);
+  for(const t of terminology){
+    evidence(t.evidence_ids,t.status!=="unverified");
+    refs(t.claim_ids,t.status==="unverified"?0:1);
+    oracleV03CheckTermForms(t,index);
+  }
   for(const r of relations){
     refs([r.from,r.to],2);
     refs([r.basis_id]);
@@ -568,7 +634,16 @@ function oracleV03CreateKnowledgeSession(retrieval,{budget=ORACLE_V03_CONTEXT_SA
     const started=Date.now();
     const audit=trace?{phase,query,status:"started",hits:[],duplicates:[]}:null;
     trace?.searches.push(audit);
+    // Only the future research phase needs this private, request-local log.
+    // Keep even failed valid queries reviewable without enabling diagnostics.
+    let searchId;
+    if(phase==="research"&&typeof query==="string"&&query.trim()&&query.length<=12000){
+      if(!knowledge.researchSearches)Object.defineProperty(knowledge,"researchSearches",{value:new Map()});
+      searchId="R"+(knowledge.researchSearches.size+1);
+      knowledge.researchSearches.set(searchId,query);
+    }
     const result=await searchCorpus(query,phase,audit);
+    if(searchId)result.search_id=searchId;
     if(audit){audit.status=result.ok?"complete":result.code;audit.duration_ms=Date.now()-started}
     return result;
   }
@@ -1331,11 +1406,12 @@ async function oracleV03ProcedureSmoke(){
   const good={assessment:{subject:"Тест",gaps:[],claims:[]},answer:"Тестова відповідь.",understanding:"sufficient",sources:[{id:"МС-022",aspect:"Тестовий аспект",evidence:"F1-1"}],further_reading:[]};
   const rejects=async(fn,code)=>{try{await fn();return false}catch(e){return e.message===code}};
   // K-06.1 exercises the isolated contract without additional model calls.
-  const sampleKnowledge={materials:[{id:"МС-022",text:"A".repeat(1000)+"B"}],excerpts:[{id:"МС-023",text:"C"}]};
+  const sampleKnowledge={researchSearches:new Map([["R1","Назва предмета"]]),materials:[{id:"МС-022",text:"A".repeat(996)+".Назва."}],excerpts:[{id:"МС-023",text:"C"}]};
   const sampleResearch=()=>({
     subject:"Предмет",intent:"Порівняння",
-    assumptions:[{statement:"Передумова",origin:"search",status:"rejected",claim_ids:["C1"]}],
-    terminology:[{term:"Назва",scope:"Межі",status:"restricted",evidence_ids:["F1-1","F1-2"]}],
+    neutral_search_ids:[],
+    assumptions:[{source_id:"R1",source_text:"Назва",statement:"Передумова",origin:"search",status:"rejected",claim_ids:["C1"]}],
+    terminology:[{attested_forms:["назва"],claim_ids:["C1"],term:"Назва",scope:"Межі",status:"restricted",evidence_ids:["F1-1","F1-2"]}],
     claims:[
       {id:"C2",statement:"Наслідок",kind:"deduction",significance:"essential",omission:"broken_link",evidence_ids:["S1-1"],depends_on:["C1"],purpose:"Висновок"},
       {id:"C1",statement:"Основа",kind:"author",significance:"explanatory",omission:"less_clarity",evidence_ids:["F1-1","F1-2"],depends_on:[],purpose:"Уточнення"},
@@ -1351,7 +1427,7 @@ async function oracleV03ProcedureSmoke(){
     return oracleV03ValidateResearch(r,sampleKnowledge)===r;
   });
   await test("research_limited_without_claims",()=>{
-    const r={...sampleResearch(),assumptions:[],terminology:[],claims:[],relations:[],conflicts:[],
+    const r={...sampleResearch(),neutral_search_ids:["R1"],assumptions:[],terminology:[],claims:[],relations:[],conflicts:[],
       gaps:[{issue:"Брак даних",reading_goal:"Уточнити обсяг"}],understanding:"limited"};
     return oracleV03ValidateResearch(r,sampleKnowledge)===r;
   });
@@ -1383,6 +1459,72 @@ async function oracleV03ProcedureSmoke(){
     const r=sampleResearch();
     mutate(r);
     return rejects(()=>oracleV03ValidateResearch(r,sampleKnowledge),"research_"+code);
+  });
+  const premiseInput={question:"Чи є це умовою?",history:[{role:"user",content:"Назва об’єкта"}]};
+  await test("premise_question_history_and_search",()=>{
+    const r=sampleResearch();
+    r.assumptions.push({...r.assumptions[0],origin:"question",source_id:"Q",source_text:"умовою"},
+      {...r.assumptions[0],origin:"history",source_id:"H1",source_text:"об’єкта",status:"open",claim_ids:[]});
+    return oracleV03ValidateResearch(r,sampleKnowledge,premiseInput)===r;
+  });
+  await test("premise_private_search_log",async()=>{
+    const s=oracleV03CreateKnowledgeSession({semantic:async()=>({hits:[]})});
+    const old=await s.search("Запитання","generation");
+    if(old.search_id||s.knowledge.researchSearches)return false;
+    const first=await s.search("Назва предмета","research"),next=await s.search("Предмет","research");
+    const r=sampleResearch();
+    r.neutral_search_ids=[next.search_id];
+    r.terminology=[];r.claims=[{...r.claims[2],id:"C1",significance:"essential",omission:"unanswered"}];
+    r.relations=[];r.conflicts=[];
+    return first.search_id==="R1"&&next.search_id==="R2"&&
+      !JSON.stringify(s.knowledge).includes("Назва предмета")&&oracleV03ValidateResearch(r,s.knowledge)===r;
+  });
+  await test("premise_failed_search_review",async()=>{
+    const s=oracleV03CreateKnowledgeSession({semantic:async()=>{throw Error("offline")}});
+    const failed=await s.search("Запит","research");
+    return !failed.ok&&failed.search_id==="R1"&&s.knowledge.researchSearches.get("R1")==="Запит";
+  });
+  await test("term_reversed_split_blocks",()=>{
+    const r=sampleResearch();
+    r.terminology[0].evidence_ids.reverse();
+    return oracleV03ValidateResearch(r,sampleKnowledge)===r;
+  });
+  await test("term_unverified_without_attribution",()=>{
+    const r=sampleResearch();
+    Object.assign(r.terminology[0],{status:"unverified",attested_forms:[],evidence_ids:[]});
+    return oracleV03ValidateResearch(r,sampleKnowledge)===r;
+  });
+  for(const [name,mutate,code] of [
+    ["missing_search",r=>r.assumptions=[],"unreviewed_search"],
+    ["double_decision",r=>r.neutral_search_ids=["R1"],"search_conflict"],
+    ["unknown_search",r=>r.neutral_search_ids=["R2"],"unknown_search"],
+    ["wrong_origin",r=>r.assumptions[0].origin="question","premise_source"],
+    ["invented_quote",r=>r.assumptions[0].source_text="Чужа назва","premise_source"],
+    ["history_index",r=>Object.assign(r.assumptions[0],{origin:"history",source_id:"H2"}),"premise_source"],
+    ["hypothesis_only",r=>r.assumptions[0].claim_ids=["C4"],"premise_hypothesis"],
+    ["unknown_claim",r=>r.terminology[0].claim_ids=["C9"],"claim_ref"],
+    ["missing_neighbor",r=>r.terminology[0].evidence_ids=["F1-1"],"term_form"],
+    ["partial_word",r=>r.terminology[0].attested_forms=["Наз"],"term_form"],
+    ["false_attribution",r=>r.terminology[0].status="unverified","term_status"],
+    ["no_attested_form",r=>r.terminology[0].attested_forms=[],"term_status"]
+  ])await test("premise_term_"+name,()=>{
+    const r=sampleResearch();
+    mutate(r);
+    return rejects(()=>oracleV03ValidateResearch(r,sampleKnowledge,premiseInput),"research_"+code);
+  });
+  await test("term_no_cross_source_join",()=>rejects(()=>oracleV03CheckTermForms(
+    {status:"confirmed",attested_forms:["Назва"],evidence_ids:["F1-1","S1-1"]},
+    new Map([["F1-1",{text:"Наз"}],["S1-1",{text:"ва"}]])),"research_term_form"));
+  await test("term_no_skipped_block_join",()=>rejects(()=>oracleV03CheckTermForms(
+    {status:"confirmed",attested_forms:["Назва"],evidence_ids:["F1-1","F1-3"]},
+    new Map([["F1-1",{text:"Наз"}],["F1-2",{text:"..."}],["F1-3",{text:"ва"}]])),"research_term_form"));
+  await test("term_open_without_claims",()=>{
+    const r=sampleResearch();
+    Object.assign(r,{claims:[],relations:[],conflicts:[],understanding:"limited",
+      gaps:[{issue:"Не встановлено назву",reading_goal:"Звірити визначення"}]});
+    Object.assign(r.assumptions[0],{status:"open",claim_ids:[]});
+    Object.assign(r.terminology[0],{status:"unverified",attested_forms:[],claim_ids:[],evidence_ids:[]});
+    return oracleV03ValidateResearch(r,sampleKnowledge)===r;
   });
   // Synthetic model outputs test routing and consistency, not semantic accuracy.
   const planFor=(intent,omission,significance)=>{
