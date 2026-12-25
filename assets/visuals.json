@@ -1,4 +1,18 @@
 {
   "version": 1,
-  "items": []
+  "items": [
+    {
+      "id": "GR-001",
+      "page": "model",
+      "section": "definition",
+      "type": "image",
+      "src": "assets/media/model/gr-001-dannist.svg",
+      "pdf": "assets/media/model/gr-001-dannist.pdf",
+      "order": 1,
+      "title": "Данність. Реконструкція нативної екосистеми",
+      "alt": "Карта висот території з річковими долинами та вододілами",
+      "caption": "Вихідний стан території перед формуванням екологічного каркаса.",
+      "credit": "Авторський графічний матеріал"
+    }
+  ]
 }
