@@ -300,6 +300,32 @@ const ORACLE_V03_CLAIM_KINDS=["author","deduction","hypothesis","external"];
 // Claim IDs are local to one query. Significance depends on the query, not the
 // material. Only essential claims require coverage; related claims can inform
 // later navigation. Cards and follow-up questions belong to separate outputs.
+// K-06.2. The model assesses the effect of omission for this request.
+// Code checks consistency and builds an ID-only plan, never a second draft.
+const ORACLE_V03_OMISSION_ROLE=Object.freeze({
+  unanswered:"essential",distortion:"essential",broken_link:"essential",
+  lost_qualification:"essential",less_clarity:"explanatory",less_depth:"related"
+});
+const ORACLE_V03_SIGNIFICANCE_RULES=[
+  "Оціни кожне положення за предметом та наміром поточного запиту. Уяви відповідь без нього. У omission вкажи найістотнішу втрату, у purpose стисло назви конкретну функцію положення в цьому запиті.",
+  "essential — без положення залишається без відповіді частина запиту (unanswered), викривляється зміст або обсяг поняття (distortion), зникає необхідна ланка пояснення (broken_link) чи істотна умова, межа або статус висновку (lost_qualification). Перевір також непрямо запитані передумови.",
+  "explanatory — зміст і межі відповіді збережено, але пояснення стає менш зрозумілим (less_clarity). related — втрачається лише можливість поглиблення (less_depth). Сторонні положення пропусти.",
+  "При зміні предмета або наміру оціни значущість заново. Рівнозначне перефразування зберігає критерії. Походження, кількість фрагментів і місце в переліку джерел самі по собі не визначають значущість.",
+  "Розрізняй підставу для перевірки висновку і необхідність викласти її читачеві. Перевір сукупний ефект скорочення. Збережи всі визначальні положення без повторів, не додавай суміжні теми до основної відповіді."
+].join("\n");
+
+function oracleV03SignificancePlan(research){
+  const plan={essential:[],explanatory:[],related:[]};
+  for(const claim of research.claims){
+    const role=ORACLE_V03_OMISSION_ROLE[claim.omission];
+    if(!Object.hasOwn(ORACLE_V03_OMISSION_ROLE,claim.omission)||role!==claim.significance)
+      throw Error("research_significance_mismatch");
+    plan[role].push(claim.id);
+  }
+  if(research.understanding==="sufficient"&&!plan.essential.length)throw Error("research_missing_core");
+  return plan;
+}
+
 const ORACLE_V03_RESEARCH_SCHEMA=(()=>{
   const list=items=>({type:"array",items});
   const choice=(...values)=>({type:"string",enum:values});
@@ -316,7 +342,8 @@ const ORACLE_V03_RESEARCH_SCHEMA=(()=>{
     })),
     claims:list(oracleV03Obj({
       id:oracleV03String,statement:oracleV03String,kind:choice(...ORACLE_V03_CLAIM_KINDS),
-      significance:choice("essential","explanatory","related"),evidence_ids:ids,
+      significance:{...choice("essential","explanatory","related"),description:ORACLE_V03_SIGNIFICANCE_RULES},
+      omission:choice(...Object.keys(ORACLE_V03_OMISSION_ROLE)),evidence_ids:ids,
       depends_on:ids,purpose:oracleV03String
     })),
     // Subject relations may be reciprocal. Justification dependencies may not.
@@ -356,7 +383,7 @@ function oracleV03ValidateResearch(research,knowledge){
   check(research,ORACLE_V03_RESEARCH_SCHEMA);
   const {claims,assumptions,terminology,relations,conflicts,gaps,understanding}=research;
   if((understanding==="limited")!==(gaps.length>0))throw Error("research_gap_mismatch");
-  if(!gaps.length&&!claims.some(c=>c.significance==="essential"))throw Error("research_missing_core");
+  oracleV03SignificancePlan(research);
 
   const byId=new Map(),index=oracleV03EvidenceIndex(knowledge);
   for(const c of claims){
@@ -1310,10 +1337,10 @@ async function oracleV03ProcedureSmoke(){
     assumptions:[{statement:"Передумова",origin:"search",status:"rejected",claim_ids:["C1"]}],
     terminology:[{term:"Назва",scope:"Межі",status:"restricted",evidence_ids:["F1-1","F1-2"]}],
     claims:[
-      {id:"C2",statement:"Наслідок",kind:"deduction",significance:"essential",evidence_ids:["S1-1"],depends_on:["C1"],purpose:"Висновок"},
-      {id:"C1",statement:"Основа",kind:"author",significance:"explanatory",evidence_ids:["F1-1","F1-2"],depends_on:[],purpose:"Уточнення"},
-      {id:"C3",statement:"Зіставлення",kind:"external",significance:"related",evidence_ids:[],depends_on:[],purpose:"Поглиблення"},
-      {id:"C4",statement:"Припущення",kind:"hypothesis",significance:"related",evidence_ids:[],depends_on:["C1"],purpose:"Перевірка"}
+      {id:"C2",statement:"Наслідок",kind:"deduction",significance:"essential",omission:"broken_link",evidence_ids:["S1-1"],depends_on:["C1"],purpose:"Висновок"},
+      {id:"C1",statement:"Основа",kind:"author",significance:"explanatory",omission:"less_clarity",evidence_ids:["F1-1","F1-2"],depends_on:[],purpose:"Уточнення"},
+      {id:"C3",statement:"Зіставлення",kind:"external",significance:"related",omission:"less_depth",evidence_ids:[],depends_on:[],purpose:"Поглиблення"},
+      {id:"C4",statement:"Припущення",kind:"hypothesis",significance:"related",omission:"less_depth",evidence_ids:[],depends_on:["C1"],purpose:"Перевірка"}
     ],
     relations:[{from:"C1",to:"C2",kind:"condition",basis_id:"C2"}],
     conflicts:[{claim_ids:["C2","C3"],issue:"Розбіжність",status:"resolved",assessment:"Різний масштаб"}],
@@ -1349,13 +1376,66 @@ async function oracleV03ProcedureSmoke(){
     ["relation_basis",r=>r.relations[0].basis_id="C9","claim_ref"],
     ["conflict_same_claim",r=>r.conflicts[0].claim_ids=["C1","C1"],"claim_ref"],
     ["open_core_conflict",r=>r.conflicts[0].status="open","unresolved_core"],
-    ["no_core",r=>r.claims[0].significance="related","missing_core"],
+    ["no_core",r=>Object.assign(r.claims[0],{significance:"related",omission:"less_depth"}),"missing_core"],
     ["limited_without_gap",r=>r.understanding="limited","gap_mismatch"],
     ["sufficient_with_gap",r=>r.gaps.push({issue:"A",reading_goal:"B"}),"gap_mismatch"]
   ])await test("research_"+name,()=>{
     const r=sampleResearch();
     mutate(r);
     return rejects(()=>oracleV03ValidateResearch(r,sampleKnowledge),"research_"+code);
+  });
+  // Synthetic model outputs test routing and consistency, not semantic accuracy.
+  const planFor=(intent,omission,significance)=>{
+    const r=sampleResearch();
+    r.intent=intent;
+    Object.assign(r.claims[1],{omission,significance,purpose:intent});
+    return oracleV03SignificancePlan(oracleV03ValidateResearch(r,sampleKnowledge));
+  };
+  await test("significance_same_claim_different_requests",()=>{
+    const direct=planFor("Назвати основу","unanswered","essential");
+    const clarify=planFor("Пояснити наслідок","less_clarity","explanatory");
+    const adjacent=planFor("Лише вказати наслідок","less_depth","related");
+    return direct.essential.join()==="C2,C1"&&clarify.explanatory.join()==="C1"&&
+      adjacent.related.join()==="C1,C3,C4"&&adjacent.essential.join()==="C2";
+  });
+  await test("significance_paraphrase_preserves_plan",()=>{
+    const a=planFor("Яка підстава?","unanswered","essential");
+    const b=planFor("На чому це ґрунтується?","unanswered","essential");
+    return JSON.stringify(a)===JSON.stringify(b);
+  });
+  await test("significance_all_core_losses",()=>["unanswered","distortion","broken_link","lost_qualification"]
+    .every(loss=>planFor("Зберегти визначальний зміст",loss,"essential").essential.includes("C1")));
+  await test("significance_rejects_demotion",()=>rejects(
+    ()=>planFor("Межі","lost_qualification","related"),"research_significance_mismatch"));
+  await test("significance_rejects_padding",()=>rejects(
+    ()=>planFor("Суміжна тема","less_depth","essential"),"research_significance_mismatch"));
+  await test("significance_unknown_loss",()=>rejects(
+    ()=>planFor("Перевірка","unknown","essential"),"research_value"));
+  await test("significance_complete_loss_matrix",()=>{
+    const allowed={essential:["unanswered","distortion","broken_link","lost_qualification"],
+      explanatory:["less_clarity"],related:["less_depth"]};
+    for(const [role,losses] of Object.entries(allowed)){
+      for(const loss of Object.values(allowed).flat()){
+        try{
+          const plan=planFor("Перевірка сумісності",loss,role);
+          if(!losses.includes(loss)||!plan[role].includes("C1"))return false;
+        }catch(e){
+          if(losses.includes(loss)||e.message!=="research_significance_mismatch")return false;
+        }
+      }
+    }
+    return true;
+  });
+  await test("significance_isolated_from_draft_and_control",()=>{
+    const schema=ORACLE_V03_RESEARCH_SCHEMA.properties.claims.items;
+    return schema.required.includes("omission")&&schema.properties.significance.description===ORACLE_V03_SIGNIFICANCE_RULES&&
+      !JSON.stringify([ORACLE_V03_ANSWER_SCHEMA,ORACLE_V03_CONTROL_SCHEMA]).includes('"omission"');
+  });
+  await test("significance_plan_read_only",()=>{
+    const r=sampleResearch(),before=JSON.stringify(r);
+    const plan=oracleV03SignificancePlan(r);
+    return before===JSON.stringify(r)&&JSON.stringify(plan)===JSON.stringify({
+      essential:["C2"],explanatory:["C1"],related:["C3","C4"]});
   });
   await test("same_methodology_both_procedures",async()=>{const calls=[],payloads=[];const fake=async(u,i)=>{payloads.push(JSON.parse(i.body));return {ok:true,status:200,json:async()=>({status:"completed",output:[{type:"message",role:"assistant",content:[{type:"output_text",text:"{}"}]}]})}};const m=oracleV03MakeModel({OPENAI_API_KEY:"synthetic"},calls,fake);await m("generation","G",{},ORACLE_V03_ANSWER_SCHEMA);await m("control","C",{},ORACLE_V03_CONTROL_SCHEMA);return payloads.length===2&&payloads.every(x=>x.instructions.startsWith(ORACLE_V03_METHODOLOGY)&&x.store===false)});
   await test("actual_sources_accepted",()=>oracleV03ValidateAnswer(good,knowledge)===good);
