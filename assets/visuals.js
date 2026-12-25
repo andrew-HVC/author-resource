@@ -44,7 +44,59 @@
     const content=element("figure","visual-viewer-content");
     const image=document.createElement("img");
     image.src=item.src;image.alt=label(item.alt);image.decoding="async";
-    content.append(image);
+    const toolbar=element("div","visual-tools");
+    const viewport=element("div","visual-viewport");
+    viewport.tabIndex=0;
+    viewport.setAttribute("aria-label","Схема: масштабування та переміщення");
+    viewport.style.cssText="overflow:auto;max-height:65dvh;overscroll-behavior:contain;cursor:grab";
+    image.style.cssText="width:100%;max-width:none;max-height:none;height:auto;margin:0 auto;display:block;user-select:none";
+    image.draggable=false;
+    let zoom=1;
+    const resize=(next,x=viewport.clientWidth/2,y=viewport.clientHeight/2)=>{
+      const old=zoom;
+      zoom=Math.max(1,Math.min(8,next));
+      const left=(viewport.scrollLeft+x)*zoom/old-x;
+      const top=(viewport.scrollTop+y)*zoom/old-y;
+      image.style.width=(zoom*100)+"%";
+      viewport.scrollLeft=left;viewport.scrollTop=top;
+      scale.textContent=Math.round(zoom*100)+"%";
+    };
+    const control=(title,fn)=>{
+      const b=element("button",null,title);b.type="button";
+      b.addEventListener("click",fn);toolbar.append(b);return b;
+    };
+    control("−",()=>resize(zoom/1.25));
+    const scale=element("span",null,"100%");toolbar.append(scale);
+    control("+",()=>resize(zoom*1.25));
+    control("Скинути",()=>resize(1));
+    if(document.fullscreenEnabled)control("На весь екран",()=>{
+      if(document.fullscreenElement)document.exitFullscreen().catch(()=>{});
+      else viewer.requestFullscreen().catch(()=>{});
+    });
+    if(/^assets\/media\/[a-zA-Z0-9_\-/]+\.pdf$/i.test(item.pdf||"")&&!item.pdf.includes("..")){
+      const pdf=element("a",null,"PDF");pdf.href=item.pdf;pdf.download="";toolbar.append(pdf);
+    }
+    toolbar.style.cssText="display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:8px 0";
+    viewport.addEventListener("wheel",e=>{
+      e.preventDefault();const rect=viewport.getBoundingClientRect();
+      resize(zoom*Math.exp(-e.deltaY*.002),e.clientX-rect.left,e.clientY-rect.top);
+    },{passive:false});
+    let drag=null;
+    viewport.addEventListener("pointerdown",e=>{
+      if(e.pointerType==="touch"||e.button!==0)return;
+      drag=[e.clientX,e.clientY,viewport.scrollLeft,viewport.scrollTop];
+      viewport.setPointerCapture(e.pointerId);viewport.style.cursor="grabbing";
+    });
+    viewport.addEventListener("pointermove",e=>{
+      if(!drag)return;
+      viewport.scrollLeft=drag[2]+drag[0]-e.clientX;
+      viewport.scrollTop=drag[3]+drag[1]-e.clientY;
+    });
+    const endDrag=()=>{drag=null;viewport.style.cursor="grab";};
+    viewport.addEventListener("pointerup",endDrag);
+    viewport.addEventListener("pointercancel",endDrag);
+    viewport.addEventListener("lostpointercapture",endDrag);
+    viewport.append(image);content.append(toolbar,viewport);
     content.append(element("figcaption",null,label(item.caption)));
     viewer.append(content);
     viewer.showModal();
