@@ -295,6 +295,120 @@ const oracleV03String={type:"string"};
 const ORACLE_V03_REFERENCE_SCHEMA=oracleV03Obj({id:oracleV03String,aspect:oracleV03String,evidence:oracleV03String});
 // K-04.3. A compact account of conclusions, not a transcript of reasoning.
 const ORACLE_V03_CLAIM_KINDS=["author","deduction","hypothesis","external"];
+// K-06.1: independent first-procedure contract. Keep K-05 on draft_review
+// until both procedures switch together. Never send research as public output.
+// Claim IDs are local to one query. Significance depends on the query, not the
+// material. Only essential claims require coverage; related claims can inform
+// later navigation. Cards and follow-up questions belong to separate outputs.
+const ORACLE_V03_RESEARCH_SCHEMA=(()=>{
+  const list=items=>({type:"array",items});
+  const choice=(...values)=>({type:"string",enum:values});
+  const ids=list(oracleV03String);
+  return oracleV03Obj({
+    subject:oracleV03String,intent:oracleV03String,
+    assumptions:list(oracleV03Obj({
+      statement:oracleV03String,origin:choice("question","history","search"),
+      status:choice("confirmed","rejected","open"),claim_ids:ids
+    })),
+    terminology:list(oracleV03Obj({
+      term:oracleV03String,scope:oracleV03String,
+      status:choice("confirmed","restricted","unverified"),evidence_ids:ids
+    })),
+    claims:list(oracleV03Obj({
+      id:oracleV03String,statement:oracleV03String,kind:choice(...ORACLE_V03_CLAIM_KINDS),
+      significance:choice("essential","explanatory","related"),evidence_ids:ids,
+      depends_on:ids,purpose:oracleV03String
+    })),
+    // Subject relations may be reciprocal. Justification dependencies may not.
+    relations:list(oracleV03Obj({
+      from:oracleV03String,to:oracleV03String,
+      kind:choice("cause","dependency","condition","sequence","interaction","part","analogy","distinction"),
+      basis_id:oracleV03String
+    })),
+    conflicts:list(oracleV03Obj({
+      claim_ids:ids,issue:oracleV03String,status:choice("resolved","open"),assessment:oracleV03String
+    })),
+    // Only unresolved limits on this answer. A reading goal can later be
+    // summarized for progress reporting without exposing internal records.
+    gaps:list(oracleV03Obj({issue:oracleV03String,reading_goal:oracleV03String})),
+    understanding:choice("sufficient","limited")
+  });
+})();
+
+function oracleV03ValidateResearch(research,knowledge){
+  // Check the same closed schema used for structured output, including nested
+  // objects. Proof of a reference's existence is not proof of its meaning.
+  function check(value,schema){
+    if(schema.type==="object"){
+      if(!value||typeof value!=="object"||Array.isArray(value)||
+         Object.keys(value).length!==schema.required.length)throw Error("research_shape");
+      for(const key of schema.required){
+        if(!Object.hasOwn(value,key))throw Error("research_shape");
+        check(value[key],schema.properties[key]);
+      }
+    }else if(schema.type==="array"){
+      if(!Array.isArray(value))throw Error("research_shape");
+      for(const item of value)check(item,schema.items);
+    }else if(typeof value!=="string"||!value.trim()||(schema.enum&&!schema.enum.includes(value))){
+      throw Error("research_value");
+    }
+  }
+  check(research,ORACLE_V03_RESEARCH_SCHEMA);
+  const {claims,assumptions,terminology,relations,conflicts,gaps,understanding}=research;
+  if((understanding==="limited")!==(gaps.length>0))throw Error("research_gap_mismatch");
+  if(!gaps.length&&!claims.some(c=>c.significance==="essential"))throw Error("research_missing_core");
+
+  const byId=new Map(),index=oracleV03EvidenceIndex(knowledge);
+  for(const c of claims){
+    if(!/^[A-Za-z][A-Za-z0-9_-]*$/u.test(c.id)||byId.has(c.id))throw Error("research_claim_id");
+    byId.set(c.id,c);
+  }
+  function refs(ids,min=1){
+    if(ids.length<min||new Set(ids).size!==ids.length||ids.some(id=>!byId.has(id)))throw Error("research_claim_ref");
+  }
+  function evidence(ids,required){
+    if(required&&!ids.length)throw Error("research_missing_basis");
+    if(new Set(ids).size!==ids.length)throw Error("research_duplicate_basis");
+    for(const id of ids){
+      const block=index.get(id);
+      if(!block?.id||!block.text.trim())throw Error("research_unknown_basis");
+    }
+  }
+  const remaining=new Map(),dependents=new Map();
+  for(const c of claims){
+    if(c.kind==="external"&&c.evidence_ids.length)throw Error("research_external_attribution");
+    evidence(c.evidence_ids,c.kind==="author"||c.kind==="deduction");
+    refs(c.depends_on,c.kind==="deduction"?1:0);
+    remaining.set(c.id,c.depends_on.length);
+    for(const id of c.depends_on){
+      if(!dependents.has(id))dependents.set(id,[]);
+      dependents.get(id).push(c.id);
+    }
+  }
+  // Iterative topological check also handles forward references and long chains.
+  const ready=claims.filter(c=>!c.depends_on.length).map(c=>c.id);
+  for(const id of ready){
+    for(const next of dependents.get(id)||[]){
+      const count=remaining.get(next)-1;
+      remaining.set(next,count);
+      if(!count)ready.push(next);
+    }
+  }
+  if(ready.length!==claims.length)throw Error("research_circular_basis");
+  for(const a of assumptions)refs(a.claim_ids,a.status==="open"?0:1);
+  for(const t of terminology)evidence(t.evidence_ids,t.status!=="unverified");
+  for(const r of relations){
+    refs([r.from,r.to],2);
+    refs([r.basis_id]);
+  }
+  for(const c of conflicts){
+    refs(c.claim_ids,2);
+    if(c.status==="open"&&!gaps.length&&c.claim_ids.some(id=>byId.get(id).significance==="essential"))
+      throw Error("research_unresolved_core");
+  }
+  return research;
+}
+
 const ORACLE_V03_ASSESSMENT_SCHEMA=oracleV03Obj({
   subject:oracleV03String,
   gaps:{type:"array",items:oracleV03String},
@@ -1189,6 +1303,60 @@ async function oracleV03ProcedureSmoke(){
   const knowledge={materials:[{id:"МС-022",title:"Екологічний каркас",text:evidence}],excerpts:[]};
   const good={assessment:{subject:"Тест",gaps:[],claims:[]},answer:"Тестова відповідь.",understanding:"sufficient",sources:[{id:"МС-022",aspect:"Тестовий аспект",evidence:"F1-1"}],further_reading:[]};
   const rejects=async(fn,code)=>{try{await fn();return false}catch(e){return e.message===code}};
+  // K-06.1 exercises the isolated contract without additional model calls.
+  const sampleKnowledge={materials:[{id:"МС-022",text:"A".repeat(1000)+"B"}],excerpts:[{id:"МС-023",text:"C"}]};
+  const sampleResearch=()=>({
+    subject:"Предмет",intent:"Порівняння",
+    assumptions:[{statement:"Передумова",origin:"search",status:"rejected",claim_ids:["C1"]}],
+    terminology:[{term:"Назва",scope:"Межі",status:"restricted",evidence_ids:["F1-1","F1-2"]}],
+    claims:[
+      {id:"C2",statement:"Наслідок",kind:"deduction",significance:"essential",evidence_ids:["S1-1"],depends_on:["C1"],purpose:"Висновок"},
+      {id:"C1",statement:"Основа",kind:"author",significance:"explanatory",evidence_ids:["F1-1","F1-2"],depends_on:[],purpose:"Уточнення"},
+      {id:"C3",statement:"Зіставлення",kind:"external",significance:"related",evidence_ids:[],depends_on:[],purpose:"Поглиблення"},
+      {id:"C4",statement:"Припущення",kind:"hypothesis",significance:"related",evidence_ids:[],depends_on:["C1"],purpose:"Перевірка"}
+    ],
+    relations:[{from:"C1",to:"C2",kind:"condition",basis_id:"C2"}],
+    conflicts:[{claim_ids:["C2","C3"],issue:"Розбіжність",status:"resolved",assessment:"Різний масштаб"}],
+    gaps:[],understanding:"sufficient"
+  });
+  await test("research_forward_refs_and_split_definition",()=>{
+    const r=sampleResearch();
+    return oracleV03ValidateResearch(r,sampleKnowledge)===r;
+  });
+  await test("research_limited_without_claims",()=>{
+    const r={...sampleResearch(),assumptions:[],terminology:[],claims:[],relations:[],conflicts:[],
+      gaps:[{issue:"Брак даних",reading_goal:"Уточнити обсяг"}],understanding:"limited"};
+    return oracleV03ValidateResearch(r,sampleKnowledge)===r;
+  });
+  for(const [name,mutate,code] of [
+    ["missing_field",r=>delete r.intent,"shape"],
+    ["premature_answer",r=>r.answer="...", "shape"],
+    ["nested_extra",r=>r.claims[0].answer="...","shape"],
+    ["blank_scope",r=>r.terminology[0].scope=" ","value"],
+    ["invalid_origin",r=>r.claims[1].kind="other","value"],
+    ["invalid_significance",r=>r.claims[1].significance="other","value"],
+    ["duplicate_id",r=>r.claims[0].id="C1","claim_id"],
+    ["missing_dependency",r=>r.claims[0].depends_on=["C9"],"claim_ref"],
+    ["unsupported_deduction",r=>r.claims[0].depends_on=[],"claim_ref"],
+    ["circular_basis",r=>r.claims[1].depends_on=["C2"],"circular_basis"],
+    ["author_without_basis",r=>r.claims[1].evidence_ids=[],"missing_basis"],
+    ["external_as_author",r=>r.claims[2].evidence_ids=["F1-1"],"external_attribution"],
+    ["unknown_fragment",r=>r.claims[0].evidence_ids=["S1-2"],"unknown_basis"],
+    ["repeated_fragment",r=>r.claims[1].evidence_ids=["F1-1","F1-1"],"duplicate_basis"],
+    ["term_without_basis",r=>r.terminology[0].evidence_ids=[],"missing_basis"],
+    ["unchecked_premise",r=>r.assumptions[0].claim_ids=[],"claim_ref"],
+    ["relation_endpoint",r=>r.relations[0].from="C9","claim_ref"],
+    ["relation_basis",r=>r.relations[0].basis_id="C9","claim_ref"],
+    ["conflict_same_claim",r=>r.conflicts[0].claim_ids=["C1","C1"],"claim_ref"],
+    ["open_core_conflict",r=>r.conflicts[0].status="open","unresolved_core"],
+    ["no_core",r=>r.claims[0].significance="related","missing_core"],
+    ["limited_without_gap",r=>r.understanding="limited","gap_mismatch"],
+    ["sufficient_with_gap",r=>r.gaps.push({issue:"A",reading_goal:"B"}),"gap_mismatch"]
+  ])await test("research_"+name,()=>{
+    const r=sampleResearch();
+    mutate(r);
+    return rejects(()=>oracleV03ValidateResearch(r,sampleKnowledge),"research_"+code);
+  });
   await test("same_methodology_both_procedures",async()=>{const calls=[],payloads=[];const fake=async(u,i)=>{payloads.push(JSON.parse(i.body));return {ok:true,status:200,json:async()=>({status:"completed",output:[{type:"message",role:"assistant",content:[{type:"output_text",text:"{}"}]}]})}};const m=oracleV03MakeModel({OPENAI_API_KEY:"synthetic"},calls,fake);await m("generation","G",{},ORACLE_V03_ANSWER_SCHEMA);await m("control","C",{},ORACLE_V03_CONTROL_SCHEMA);return payloads.length===2&&payloads.every(x=>x.instructions.startsWith(ORACLE_V03_METHODOLOGY)&&x.store===false)});
   await test("actual_sources_accepted",()=>oracleV03ValidateAnswer(good,knowledge)===good);
   await test("invented_source_rejected",()=>rejects(()=>oracleV03ValidateAnswer({...good,sources:[{...good.sources[0],id:"МС-029"}]},knowledge),"invalid_reference"));
