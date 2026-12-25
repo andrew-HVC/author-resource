@@ -385,6 +385,55 @@ function oracleV03CheckTermForms(term,index){
   }
 }
 
+// K-06.4. A request can have independent parts, branches and feedback.
+// A declared path is a content requirement, distinct from depends_on (proof).
+const ORACLE_V03_COMPLETENESS_RULES=[
+  "Розклади запит на змістові частини. Для кожної назви предмет у part і вкажи визначальні положення в claim_ids. Для визначення, порівняння або прямої відповіді використовуй direct. Не вигадуй причинності для заповнення схеми.",
+  "Якщо запитано механізм, простеж походження явища, необхідні проміжні ланки і результат. Окремо перевір дію за чинних умов і наслідки їх зміни. Для cause, dependency та sequence перелічуй ID у напрямку від причини, визначальної підстави або попереднього етапу до результату. Для кожної сусідньої пари у relations того самого виду вкажи хоча б одну визначальну підставу переходу. basis_id вказує на положення, яке обґрунтовує саме цей перехід.",
+  "condition позначає окрему умову. Вона не замінює визначальної залежності. Послідовність сама по собі не доводить причинності. Для різних видів зв’язку та розгалужень подай окремі шляхи зі спільними вузлами. Не замикай обґрунтування саме на себе.",
+  "Зістав кожну частину з прочитаними фрагментами. Перевір, чи не пропущено визначальної характеристики, функції або обмеження. Відсутню ланку спробуй уточнити адресним читанням. Залишені прогалини познач у gap_ids за id з gaps. Розірваний шлях поділи на підтверджені відрізки, вкажи спільну прогалину, не домислюй перехід."
+].join("\n");
+
+function oracleV03CheckCompleteness({aspects,relations,gaps},byId,refs){
+  if(!aspects.length)throw Error("research_missing_aspect");
+  const open=new Set(gaps.map(g=>g.id)),used=new Set(),covered=new Set();
+  if(open.size!==gaps.length||gaps.some(g=>!/^G[1-9]\d*$/.test(g.id)))throw Error("research_gap_id");
+  // Claim IDs cannot contain ':'. Keep distinct relation kinds for the same pair.
+  const edges=new Map();
+  for(const r of relations){
+    const key=r.kind+":"+r.from+":"+r.to;
+    if(!edges.has(key))edges.set(key,new Set());
+    if(byId.get(r.basis_id).significance==="essential")edges.get(key).add(r.basis_id);
+  }
+  function cover(id){
+    if(byId.get(id).significance!=="essential")throw Error("research_nonessential_link");
+    covered.add(id);
+  }
+  for(const {kind,claim_ids:path,gap_ids} of aspects){
+    if(new Set(gap_ids).size!==gap_ids.length)throw Error("research_gap_ref");
+    for(const id of gap_ids){
+      if(!open.has(id))throw Error("research_gap_ref");
+      used.add(id);
+    }
+    const direct=kind==="direct";
+    if(!gap_ids.length&&path.length<(direct?1:2))throw Error("research_incomplete_aspect");
+    // A feedback loop may revisit a claim. Direct lists must be unique.
+    refs(direct?path:[...new Set(path)],0);
+    for(const id of path)cover(id);
+    if(direct)continue;
+    for(let i=1;i<path.length;i++){
+      const bases=edges.get(kind+":"+path[i-1]+":"+path[i]);
+      if(!bases)throw Error("research_missing_transition");
+      if(!bases.size)throw Error("research_nonessential_link");
+      for(const id of bases)covered.add(id);
+    }
+  }
+  if(used.size!==open.size)throw Error("research_unassigned_gap");
+  for(const c of byId.values()){
+    if(c.significance==="essential"&&!covered.has(c.id))throw Error("research_unassigned_core");
+  }
+}
+
 const ORACLE_V03_RESEARCH_SCHEMA=(()=>{
   const list=items=>({type:"array",items});
   const choice=(...values)=>({type:"string",enum:values});
@@ -408,6 +457,10 @@ const ORACLE_V03_RESEARCH_SCHEMA=(()=>{
       omission:choice(...Object.keys(ORACLE_V03_OMISSION_ROLE)),evidence_ids:ids,
       depends_on:ids,purpose:oracleV03String
     })),
+    aspects:{description:ORACLE_V03_COMPLETENESS_RULES,...list(oracleV03Obj({
+      part:oracleV03String,kind:choice("direct","cause","dependency","sequence"),
+      claim_ids:ids,gap_ids:ids
+    }))},
     // Subject relations may be reciprocal. Justification dependencies may not.
     relations:list(oracleV03Obj({
       from:oracleV03String,to:oracleV03String,
@@ -419,7 +472,7 @@ const ORACLE_V03_RESEARCH_SCHEMA=(()=>{
     })),
     // Only unresolved limits on this answer. A reading goal can later be
     // summarized for progress reporting without exposing internal records.
-    gaps:list(oracleV03Obj({issue:oracleV03String,reading_goal:oracleV03String})),
+    gaps:list(oracleV03Obj({id:{type:"string",description:"G1, G2, …"},issue:oracleV03String,reading_goal:oracleV03String})),
     understanding:choice("sufficient","limited")
   });
 })();
@@ -499,6 +552,7 @@ function oracleV03ValidateResearch(research,knowledge,input){
     if(c.status==="open"&&!gaps.length&&c.claim_ids.some(id=>byId.get(id).significance==="essential"))
       throw Error("research_unresolved_core");
   }
+  oracleV03CheckCompleteness(research,byId,refs);
   return research;
 }
 
@@ -1418,6 +1472,7 @@ async function oracleV03ProcedureSmoke(){
       {id:"C3",statement:"Зіставлення",kind:"external",significance:"related",omission:"less_depth",evidence_ids:[],depends_on:[],purpose:"Поглиблення"},
       {id:"C4",statement:"Припущення",kind:"hypothesis",significance:"related",omission:"less_depth",evidence_ids:[],depends_on:["C1"],purpose:"Перевірка"}
     ],
+    aspects:[{part:"Висновок",kind:"direct",claim_ids:["C2"],gap_ids:[]}],
     relations:[{from:"C1",to:"C2",kind:"condition",basis_id:"C2"}],
     conflicts:[{claim_ids:["C2","C3"],issue:"Розбіжність",status:"resolved",assessment:"Різний масштаб"}],
     gaps:[],understanding:"sufficient"
@@ -1428,7 +1483,7 @@ async function oracleV03ProcedureSmoke(){
   });
   await test("research_limited_without_claims",()=>{
     const r={...sampleResearch(),neutral_search_ids:["R1"],assumptions:[],terminology:[],claims:[],relations:[],conflicts:[],
-      gaps:[{issue:"Брак даних",reading_goal:"Уточнити обсяг"}],understanding:"limited"};
+      aspects:[{part:"Уточнення",kind:"direct",claim_ids:[],gap_ids:["G1"]}],gaps:[{id:"G1",issue:"Брак даних",reading_goal:"Уточнити обсяг"}],understanding:"limited"};
     return oracleV03ValidateResearch(r,sampleKnowledge)===r;
   });
   for(const [name,mutate,code] of [
@@ -1454,7 +1509,7 @@ async function oracleV03ProcedureSmoke(){
     ["open_core_conflict",r=>r.conflicts[0].status="open","unresolved_core"],
     ["no_core",r=>Object.assign(r.claims[0],{significance:"related",omission:"less_depth"}),"missing_core"],
     ["limited_without_gap",r=>r.understanding="limited","gap_mismatch"],
-    ["sufficient_with_gap",r=>r.gaps.push({issue:"A",reading_goal:"B"}),"gap_mismatch"]
+    ["sufficient_with_gap",r=>r.gaps.push({id:"G1",issue:"A",reading_goal:"B"}),"gap_mismatch"]
   ])await test("research_"+name,()=>{
     const r=sampleResearch();
     mutate(r);
@@ -1475,7 +1530,7 @@ async function oracleV03ProcedureSmoke(){
     const r=sampleResearch();
     r.neutral_search_ids=[next.search_id];
     r.terminology=[];r.claims=[{...r.claims[2],id:"C1",significance:"essential",omission:"unanswered"}];
-    r.relations=[];r.conflicts=[];
+    r.relations=[];r.conflicts=[];r.aspects[0].claim_ids=["C1"];
     return first.search_id==="R1"&&next.search_id==="R2"&&
       !JSON.stringify(s.knowledge).includes("Назва предмета")&&oracleV03ValidateResearch(r,s.knowledge)===r;
   });
@@ -1521,15 +1576,90 @@ async function oracleV03ProcedureSmoke(){
   await test("term_open_without_claims",()=>{
     const r=sampleResearch();
     Object.assign(r,{claims:[],relations:[],conflicts:[],understanding:"limited",
-      gaps:[{issue:"Не встановлено назву",reading_goal:"Звірити визначення"}]});
+      aspects:[{part:"Уточнення",kind:"direct",claim_ids:[],gap_ids:["G1"]}],gaps:[{id:"G1",issue:"Не встановлено назву",reading_goal:"Звірити визначення"}]});
     Object.assign(r.assumptions[0],{status:"open",claim_ids:[]});
     Object.assign(r.terminology[0],{status:"unverified",attested_forms:[],claim_ids:[],evidence_ids:[]});
     return oracleV03ValidateResearch(r,sampleKnowledge)===r;
+  });
+  const chainResearch=(kind="cause")=>{
+    const r=sampleResearch();
+    const [result,start]=r.claims;
+    Object.assign(start,{significance:"essential",omission:"unanswered"});
+    r.claims.push({...result,id:"C5",statement:"Проміжна ланка",depends_on:["C1"]});
+    result.depends_on=["C5"];
+    r.relations=[{from:"C1",to:"C5",kind,basis_id:"C5"},{from:"C5",to:"C2",kind,basis_id:"C2"}];
+    r.aspects=[{part:"Механізм",kind,claim_ids:["C1","C5","C2"],gap_ids:[]}];
+    return r;
+  };
+  const withBreak=()=>{
+    const r=chainResearch();
+    r.understanding="limited";
+    r.gaps=[{id:"G1",issue:"Не встановлено перехід",reading_goal:"Уточнити зв’язок із результатом"}];
+    r.relations.pop();
+    r.claims[0]={...r.claims[1],id:"C2",statement:"Окремо встановлений результат"};
+    r.aspects[0].claim_ids.pop();
+    r.aspects[0].gap_ids=["G1"];
+    r.aspects.push({...r.aspects[0],claim_ids:["C2"]});
+    return r;
+  };
+  const validChain=r=>oracleV03ValidateResearch(r,sampleKnowledge)===r;
+  for(const kind of ["cause","dependency","sequence"])
+    await test("research_path_"+kind,()=>validChain(chainResearch(kind)));
+  await test("research_explicit_break",()=>validChain(withBreak()));
+  await test("research_parallel_condition_and_dependency",()=>{
+    const r=chainResearch("dependency");
+    r.relations.push({...r.relations[0],kind:"condition",basis_id:"C3"});
+    return validChain(r);
+  });
+  await test("research_branch_shared_origin",()=>{
+    const r=chainResearch();
+    r.claims.push({...r.claims[1],id:"C6",statement:"Другий результат"});
+    r.relations.push({kind:"dependency",from:"C1",to:"C6",basis_id:"C6"});
+    r.aspects.push({kind:"dependency",part:"Друга залежність",claim_ids:["C1","C6"],gap_ids:[]});
+    return validChain(r);
+  });
+  await test("research_feedback_without_circular_proof",()=>{
+    const r=chainResearch();
+    r.relations.push({kind:"cause",from:"C2",to:"C1",basis_id:"C1"});
+    r.aspects[0].claim_ids.push("C1");
+    return validChain(r);
+  });
+  for(const [name,mutate,code] of [
+    ["no_parts",r=>r.aspects=[],"missing_aspect"],
+    ["unanswered_part",r=>r.aspects.push({part:"Інша частина",kind:"direct",claim_ids:[],gap_ids:[]}),"incomplete_aspect"],
+    ["single_endpoint",r=>r.aspects[0].claim_ids=["C1"],"incomplete_aspect"],
+    ["reverse",r=>r.aspects[0].claim_ids.reverse(),"missing_transition"],
+    ["skip_middle",r=>r.aspects[0].claim_ids.splice(1,1),"missing_transition"],
+    ["sequence_as_cause",r=>r.relations[1].kind="sequence","missing_transition"],
+    ["condition_as_dependency",r=>{r.aspects[0].kind="dependency";r.relations[0].kind="dependency";r.relations[1].kind="condition"},"missing_transition"],
+    ["proof_is_not_causality",r=>r.relations=[],"missing_transition"],
+    ["downgraded_middle",r=>Object.assign(r.claims.at(-1),{significance:"related",omission:"less_depth"}),"nonessential_link"],
+    ["missing_basis_priority",r=>r.relations[0].basis_id="C3","nonessential_link"],
+    ["unassigned_core",r=>r.aspects[0].claim_ids.pop(),"unassigned_core"],
+    ["unknown_gap",r=>r.aspects[0].gap_ids=["G7"],"gap_ref"],
+    ["unknown_node",r=>r.aspects[0].claim_ids.push("C9"),"claim_ref"]
+  ])await test("research_path_"+name,()=>{
+    const r=chainResearch();mutate(r);
+    return rejects(()=>validChain(r),"research_"+code);
+  });
+  for(const [name,mutate,code] of [
+    ["orphan",r=>r.gaps.push({...r.gaps[0],id:"G2"}),"unassigned_gap"],
+    ["duplicate",r=>r.gaps.push({...r.gaps[0]}),"gap_id"],
+    ["false_bridge",r=>r.aspects[0].claim_ids.push("C2"),"missing_transition"]
+  ])await test("research_gap_"+name,()=>{
+    const r=withBreak();mutate(r);
+    return rejects(()=>validChain(r),"research_"+code);
+  });
+  await test("research_optional_support_stays_optional",()=>{
+    const r=chainResearch();
+    r.relations.unshift({...r.relations[0],basis_id:"C3"});
+    return validChain(r)&&oracleV03SignificancePlan(r).related.includes("C3");
   });
   // Synthetic model outputs test routing and consistency, not semantic accuracy.
   const planFor=(intent,omission,significance)=>{
     const r=sampleResearch();
     r.intent=intent;
+    if(significance==="essential")r.aspects[0].claim_ids.push("C1");
     Object.assign(r.claims[1],{omission,significance,purpose:intent});
     return oracleV03SignificancePlan(oracleV03ValidateResearch(r,sampleKnowledge));
   };
