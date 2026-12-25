@@ -4,12 +4,12 @@
 (()=>{
   "use strict";
   const page=(location.pathname.split("/").pop()||"").replace(/\.html$/,"");
-  if(!["model","feniks","demo"].includes(page))return;
+  if(!["model","feniks","demo","schemes"].includes(page))return;
   const asset=/^assets\/media\/[a-zA-Z0-9_\-/]+\.(?:avif|webp|png|jpe?g|gif|svg|mp4|webm)$/i;
   const sectionName=/^[a-z][a-z0-9-]{0,49}$/;
   const label=(value,max=300)=>typeof value==="string"?value.trim().slice(0,max):"";
   const valid=(item)=>{
-    if(!item||typeof item!=="object"||item.page!==page||
+    if(!item||typeof item!=="object"||(page!=="schemes"&&item.page!==page)||
        !sectionName.test(String(item.section||""))||
        !asset.test(String(item.src||""))||String(item.src).includes(".."))return false;
     if(!label(item.title,100)||!label(item.caption,600)||!label(item.alt,300))return false;
@@ -17,7 +17,7 @@
     if(item.type==="video"&&!/\.(mp4|webm)$/i.test(item.src))return false;
     if(item.type==="image"&&/\.(mp4|webm)$/i.test(item.src))return false;
     if(item.id!==undefined&&!/^GR-[0-9]{3,5}$/.test(String(item.id)))return false;
-    return Boolean(document.getElementById(item.section));
+    return page==="schemes" ? item.type==="image" : Boolean(document.getElementById(item.section));
   };
   const element=(tag,cls,text)=>{
     const el=document.createElement(tag);
@@ -129,7 +129,7 @@
     if(attribution)meta.append(element("small","visual-credit",attribution));
     if(item.id){
       const discuss=element("a","visual-discuss","Обговорити з Оракулом ↗");
-      discuss.href="oracle.html?source="+page+"&focus="+encodeURIComponent("graphic:"+item.id);
+      discuss.href="oracle.html?source="+item.page+"&focus="+encodeURIComponent("graphic:"+item.id);
       discuss.target="_blank";discuss.rel="noopener noreferrer";
       discuss.setAttribute("aria-label","Обговорити з Оракулом: "+label(item.title,100));
       meta.append(discuss);
@@ -144,6 +144,23 @@
       if(!response.ok)return;
       const manifest=await response.json();
       if(manifest?.version!==1||!Array.isArray(manifest.items))return;
+      if(page==="schemes"){
+        const grid=document.getElementById("schemes-grid");
+        if(!grid)return;
+        const items=manifest.items.filter(valid).sort((a,b)=>(a.order??9999)-(b.order??9999));
+        for(const item of items){
+          const card=drawItem(item);
+          if(item.id)card.id=item.id;
+          if(["model","feniks","demo"].includes(item.page)){
+            const link=element("a","visual-discuss","До пов’язаного матеріалу");
+            link.href=item.page+".html#"+item.section;
+            card.querySelector("figcaption").append(link);
+          }
+          grid.append(card);
+        }
+        document.getElementById("schemes-empty").hidden=items.length>0;
+        return;
+      }
       const grouped=new Map();
       for(const item of manifest.items){
         if(!valid(item))continue;
