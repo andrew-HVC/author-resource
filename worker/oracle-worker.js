@@ -313,14 +313,16 @@ const ORACLE_V03_SIGNIFICANCE_RULES=[
   "Розрізняй підставу для перевірки висновку і необхідність викласти її читачеві. Перевір сукупний ефект скорочення. Збережи всі визначальні положення без повторів, не додавай суміжні теми до основної відповіді."
 ].join("\n");
 
-function oracleV03SignificancePlan(research){
+function oracleV03SignificancePlan(research,point){
   const plan={essential:[],explanatory:[],related:[]};
-  for(const claim of research.claims){
+  for(const [i,claim] of research.claims.entries()){
+    point?.("claims["+i+"].significance",claim);
     const role=ORACLE_V03_OMISSION_ROLE[claim.omission];
     if(!Object.hasOwn(ORACLE_V03_OMISSION_ROLE,claim.omission)||role!==claim.significance)
       throw Error("research_significance_mismatch");
     plan[role].push(claim.id);
   }
+  point?.("claims");
   if(research.understanding==="sufficient"&&!plan.essential.length)throw Error("research_missing_core");
   return plan;
 }
@@ -337,12 +339,14 @@ const ORACLE_V03_TERM_RULES=[
   "Для unverified залиш attested_forms порожнім. Не приписуй таку назву автору. У claim_ids познач положення, до яких стосується перевірка."
 ].join("\n");
 
-function oracleV03CheckPremises(research,knowledge,input,byId,refs){
+function oracleV03CheckPremises(research,knowledge,input,byId,refs,point){
+  point?.("neutral_search_ids");
   const searches=knowledge.researchSearches||new Map();
   const neutral=new Set(research.neutral_search_ids),reviewed=new Set();
   if(neutral.size!==research.neutral_search_ids.length)throw Error("research_duplicate_search");
   for(const id of neutral)if(!searches.has(id))throw Error("research_unknown_search");
-  for(const a of research.assumptions){
+  for(const [i,a] of research.assumptions.entries()){
+    point?.("assumptions["+i+"]",a);
     const id=a.source_id;
     let source;
     if(a.origin==="question"&&id==="Q")source=input?.question;
@@ -358,7 +362,9 @@ function oracleV03CheckPremises(research,knowledge,input,byId,refs){
     if(a.status!=="open"&&a.claim_ids.every(id=>byId.get(id).kind==="hypothesis"))
       throw Error("research_premise_hypothesis");
   }
-  for(const id of searches.keys())if(!neutral.has(id)&&!reviewed.has(id))throw Error("research_unreviewed_search");
+  for(const id of searches.keys())if(!neutral.has(id)&&!reviewed.has(id)){
+    point?.("searches",{source_id:id});throw Error("research_unreviewed_search");
+  }
 }
 
 // Match only consecutive blocks of the same full text or the same excerpt.
@@ -393,8 +399,10 @@ const ORACLE_V03_COMPLETENESS_RULES=[
   "Зістав кожну частину з прочитаними фрагментами. Перевір, чи не пропущено визначальної характеристики, функції або обмеження. Відсутню ланку спробуй уточнити адресним читанням. Залишені прогалини познач у gap_ids за id з gaps. Розірваний шлях поділи на підтверджені відрізки, вкажи спільну прогалину, не домислюй перехід."
 ].join("\n");
 
-function oracleV03CheckCompleteness({aspects,relations,gaps},byId,refs){
+function oracleV03CheckCompleteness({aspects,relations,gaps},byId,refs,point){
+  point?.("aspects");
   if(!aspects.length)throw Error("research_missing_aspect");
+  point?.("gaps");
   const open=new Set(gaps.map(g=>g.id)),used=new Set(),covered=new Set();
   if(open.size!==gaps.length||gaps.some(g=>!/^G[1-9]\d*$/.test(g.id)))throw Error("research_gap_id");
   // Claim IDs cannot contain ':'. Keep distinct relation kinds for the same pair.
@@ -408,7 +416,9 @@ function oracleV03CheckCompleteness({aspects,relations,gaps},byId,refs){
     if(byId.get(id).significance!=="essential")throw Error("research_nonessential_link");
     covered.add(id);
   }
-  for(const {kind,claim_ids:path,gap_ids} of aspects){
+  for(const [index,aspect] of aspects.entries()){
+    point?.("aspects["+index+"]",aspect);
+    const {kind,claim_ids:path,gap_ids}=aspect;
     if(new Set(gap_ids).size!==gap_ids.length)throw Error("research_gap_ref");
     for(const id of gap_ids){
       if(!open.has(id))throw Error("research_gap_ref");
@@ -421,14 +431,17 @@ function oracleV03CheckCompleteness({aspects,relations,gaps},byId,refs){
     for(const id of path)cover(id);
     if(direct)continue;
     for(let i=1;i<path.length;i++){
+      point?.("aspects["+index+"].transition",{from:path[i-1],to:path[i]});
       const bases=edges.get(kind+":"+path[i-1]+":"+path[i]);
       if(!bases)throw Error("research_missing_transition");
       if(!bases.size)throw Error("research_nonessential_link");
       for(const id of bases)covered.add(id);
     }
   }
+  point?.("gaps");
   if(used.size!==open.size)throw Error("research_unassigned_gap");
   for(const c of byId.values()){
+    point?.("claims",c);
     if(c.significance==="essential"&&!covered.has(c.id))throw Error("research_unassigned_core");
   }
 }
@@ -476,31 +489,34 @@ const ORACLE_V03_RESEARCH_SCHEMA=(()=>{
   });
 })();
 
-function oracleV03ValidateResearch(research,knowledge,input){
+function oracleV03ValidateResearch(research,knowledge,input,point){
   // Check the same closed schema used for structured output, including nested
   // objects. Proof of a reference's existence is not proof of its meaning.
-  function check(value,schema){
+  function check(value,schema,path="research"){
+    point?.(path);
     if(schema.type==="object"){
       if(!value||typeof value!=="object"||Array.isArray(value)||
-         Object.keys(value).length!==schema.required.length)throw Error("research_shape");
+         Object.keys(value).some(key=>!Object.hasOwn(schema.properties,key)))throw Error("research_shape");
       for(const key of schema.required){
-        if(!Object.hasOwn(value,key))throw Error("research_shape");
-        check(value[key],schema.properties[key]);
+        if(!Object.hasOwn(value,key)){point?.(path+"."+key);throw Error("research_shape")}
+        check(value[key],schema.properties[key],path+"."+key);
       }
     }else if(schema.type==="array"){
       if(!Array.isArray(value))throw Error("research_shape");
-      for(const item of value)check(item,schema.items);
+      for(const [i,item] of value.entries())check(item,schema.items,path+"["+i+"]");
     }else if(typeof value!=="string"||!value.trim()||(schema.enum&&!schema.enum.includes(value))){
       throw Error("research_value");
     }
   }
   check(research,ORACLE_V03_RESEARCH_SCHEMA);
+  point?.("understanding");
   const {claims,terminology,relations,conflicts,gaps,understanding}=research;
   if((understanding==="limited")!==(gaps.length>0))throw Error("research_gap_mismatch");
-  oracleV03SignificancePlan(research);
+  oracleV03SignificancePlan(research,point);
 
   const byId=new Map(),index=oracleV03EvidenceIndex(knowledge);
-  for(const c of claims){
+  for(const [i,c] of claims.entries()){
+    point?.("claims["+i+"]",c);
     if(!/^[A-Za-z][A-Za-z0-9_-]*$/u.test(c.id)||byId.has(c.id))throw Error("research_claim_id");
     byId.set(c.id,c);
   }
@@ -516,7 +532,8 @@ function oracleV03ValidateResearch(research,knowledge,input){
     }
   }
   const remaining=new Map(),dependents=new Map();
-  for(const c of claims){
+  for(const [i,c] of claims.entries()){
+    point?.("claims["+i+"]",c);
     if(c.kind==="external"&&c.evidence_ids.length)throw Error("research_external_attribution");
     evidence(c.evidence_ids,c.kind==="author"||c.kind==="deduction");
     refs(c.depends_on,c.kind==="deduction"?1:0);
@@ -535,23 +552,27 @@ function oracleV03ValidateResearch(research,knowledge,input){
       if(!count)ready.push(next);
     }
   }
+  point?.("claims.depends_on");
   if(ready.length!==claims.length)throw Error("research_circular_basis");
-  oracleV03CheckPremises(research,knowledge,input,byId,refs);
-  for(const t of terminology){
+  oracleV03CheckPremises(research,knowledge,input,byId,refs,point);
+  for(const [i,t] of terminology.entries()){
+    point?.("terminology["+i+"]",t);
     evidence(t.evidence_ids,t.status!=="unverified");
     refs(t.claim_ids,t.status==="unverified"?0:1);
     oracleV03CheckTermForms(t,index);
   }
-  for(const r of relations){
+  for(const [i,r] of relations.entries()){
+    point?.("relations["+i+"]",r);
     refs([r.from,r.to],2);
     refs([r.basis_id]);
   }
-  for(const c of conflicts){
+  for(const [i,c] of conflicts.entries()){
+    point?.("conflicts["+i+"]",c);
     refs(c.claim_ids,2);
     if(c.status==="open"&&!gaps.length&&c.claim_ids.some(id=>byId.get(id).significance==="essential"))
       throw Error("research_unresolved_core");
   }
-  oracleV03CheckCompleteness(research,byId,refs);
+  oracleV03CheckCompleteness(research,byId,refs,point);
   return research;
 }
 
@@ -1438,7 +1459,11 @@ function oracleV03MakeModel(env,calls,fetcher=fetch,config=oracleV03FixtureConfi
       const parts=output.filter(x=>x.type==="message"&&x.role==="assistant").flatMap(x=>x.content||[]);
       if(parts.some(x=>x.type==="refusal"))throw Error(phase+"_refused");
       const requests=output.filter(x=>x.type==="function_call");
-      if(!requests.length){const text=parts.filter(x=>x.type==="output_text"&&typeof x.text==="string").map(x=>x.text).join("");return JSON.parse(text)}
+      if(!requests.length){
+        const text=parts.filter(x=>x.type==="output_text"&&typeof x.text==="string").map(x=>x.text).join("");
+        if(!text.trim())throw Error(phase+"_empty_output");
+        try{return JSON.parse(text)}catch{throw Error(phase+"_invalid_json")}
+      }
       // Never continue a new-contract turn that already delivered final text.
       if((phase==="research"||phase==="synthesis")&&parts.some(p=>p.type==="output_text"&&p.text?.trim()))
         throw Error("mixed_result_and_retrieval");
@@ -1677,13 +1702,15 @@ function oracleV03ScopeAudit(research,result,navigation,knowledge){
   return signals;
 }
 
-async function oracleV03ResearchAndAnswer(input,session,model,extra,progress){
+async function oracleV03ResearchAndAnswer(input,session,model,extra,progress,fault){
   const {knowledge,trace}=session;
   const context=phase=>({input,...session.navigation?.(phase,true),
     knowledge:oracleV03ModelEvidence(knowledge),allowed_reference_ids:oracleV03ReferenceIds(knowledge)});
-  const research=oracleV03ValidateResearch(
-    await model("research",ORACLE_V03_RESEARCH_TASK,context("research"),ORACLE_V03_RESEARCH_SCHEMA,session),
-    knowledge,input);
+  fault?.mark("research_model");
+  const candidate=await model("research",ORACLE_V03_RESEARCH_TASK,context("research"),ORACLE_V03_RESEARCH_SCHEMA,session);
+  fault?.mark("research_validation");
+  const research=oracleV03ValidateResearch(candidate,knowledge,input,fault?.point);
+  fault?.mark("research_review");
   // Reuse K-05 omission cues over statements and explicitly identified terms.
   const research_review=oracleV03Review(input,knowledge,{
     answer:[...research.claims.map(c=>c.statement),...research.terminology.map(t=>"**"+t.term+"**")].join("\n")
@@ -1698,12 +1725,16 @@ async function oracleV03ResearchAndAnswer(input,session,model,extra,progress){
     progress.emit("goal",gap.reading_goal);
   }
   progress.phase("synthesis");
+  fault?.mark("synthesis_model");
   const output=await model("synthesis",ORACLE_V03_SYNTHESIS_TASK,
     {...context("synthesis"),research,research_review},ORACLE_V03_SYNTHESIS_SCHEMA,session);
   progress.phase("validation");
+  fault?.mark("synthesis_validation");
   const checked=oracleV03ValidateSynthesis(output,research,knowledge,research_review);
+  fault?.mark("followups");
   const navigation=oracleV03Followups(input,checked);
   if(trace){
+    fault.mark("final_review");
     extra.sufficiency.synthesis={decision:checked.decision,understanding:checked.result.understanding,
       assessment:checked.result.assessment,coverage:checked.coverage,review_decisions:checked.review_decisions};
     // Diagnostic only. Literal matches cannot establish semantic fidelity.
@@ -1739,25 +1770,58 @@ function oracleV03ResolveReferences(result,config=oracleV03FixtureConfig()){
   const answer=oracleV03ExpandCitations(projectSpelling(result.answer),[...sources,...further_reading]);
   return {answer,understanding:result.understanding,sources,further_reading};
 }
+// K-06.9a: persist a bounded failure location only in opt-in diagnostics.
+// Never copy a raw exception, model output or unverified answer into a failure.
+function oracleV03FailureLocation(){
+  let step="configuration",path=null,detail=null;
+  const mark=(name)=>{step=name;path=null;detail=null};
+  const point=(field,row=null)=>{
+    path=field;detail=null;
+    if(!row)return;
+    const ids=x=>typeof x==="string"&&/^(?:[CRGH]\d+|Q|[FS]\d+-\d+)$/u.test(x);
+    const info={};
+    for(const key of ["id","source_id","from","to","basis_id","claim_id","evidence_id"]){
+      if(ids(row[key]))info[key]=row[key];
+    }
+    for(const key of ["claim_ids","evidence_ids","depends_on","gap_ids"]){
+      if(Array.isArray(row[key]))info[key]=row[key].filter(ids).slice(0,24);
+    }
+    if(Object.keys(info).length)detail=info;
+  };
+  function report(e,calls){
+    const message=String(e?.message||"");
+    const code=/^(?:(?:research|synthesis|assessment|reference|invalid|config)_[a-z0-9_]{1,80}|dialogue_context_capacity|model_generated_link|mixed_result_and_retrieval|unexpected_retrieval_tool_calls|procedure_continuation_exhausted)$/.test(message)
+      ?message:e instanceof TypeError?"type_error":e instanceof SyntaxError?"syntax_error":"unexpected_error";
+    const last=calls.at(-1);
+    return {code,step,path,detail,phase:last?.phase??null,round:last?.round??null};
+  }
+  return {mark,point,report};
+}
+
 async function oracleV03ProcedureCycle(env,input,services={}){
   const calls=[],started=Date.now();
   let activeSession=null,config=null;
   const trace=services.diagnostics===true?{searches:[],reads:[],blocks:{},inputs:[]}:null;
   const extra=trace?{retrieval_trace:trace}:{};
   const progress=oracleV03Progress(started,services.progress);
+  const fault=trace?oracleV03FailureLocation():null;
   progress.phase("configuration");
   try{
     const normalized=oracleV03Input(input);
     config=services.config||(services.retrieval&&services.model?oracleV03FixtureConfig():await oracleV03LoadConfig(env));
     const retrieval=services.retrieval||oracleV03CreateRetrieval(env,services.fetcher||fetch,config);
+    fault?.mark("initial_retrieval");
     progress.phase("initial");
     const session=await oracleV03PrepareKnowledge(retrieval,normalized,trace,progress),knowledge=session.knowledge;activeSession=session;
     const model=services.model||oracleV03MakeModel(env,calls,services.fetcher||fetch,config);
     progress.phase("research");
-    const controlled=await oracleV03ResearchAndAnswer(normalized,session,model,extra,progress);
+    const controlled=await oracleV03ResearchAndAnswer(normalized,session,model,extra,progress,fault);
+    fault?.mark("publication");
     session.updateLinkTrace?.();
     return {ok:true,...oracleV03ResolveReferences(controlled.result,config),...controlled.navigation,limitations:controlled.result.assessment.gaps,control:{decision:controlled.decision,issues:controlled.issues},diagnostics:{...extra,timing:progress.timings(calls),configuration:config?.revisions||null,calls,knowledge:{query_count:knowledge.query_count,full_ids:knowledge.materials.map(x=>x.id),excerpt_count:knowledge.excerpts.length,unknown_ids:knowledge.unknown_ids,omitted_materials:knowledge.omitted_materials,material_sizes:knowledge.material_sizes,access_log:knowledge.access_log,limitations:knowledge.limitations,capacity:session.capacity()},duration_ms:Date.now()-started}};
-  }catch(e){return {ok:false,answer:"Не вдалося завершити формування та змістовий контроль відповіді. Неперевірену відповідь не надаю.",error:String(e.message||e).slice(0,160),diagnostics:{...extra,timing:progress.timings(calls),configuration:config?.revisions||null,calls,reference_context:activeSession?{allowed_reference_ids:oracleV03ReferenceIds(activeSession.knowledge)}:null,reference_detail:e.reference_detail||null,access_log:activeSession?.knowledge.access_log||[],limitations:activeSession?.knowledge.limitations||[],duration_ms:Date.now()-started}}}
+  }catch(e){
+    if(fault)extra.failure=fault.report(e,calls);
+    return {ok:false,answer:"Не вдалося завершити формування та змістовий контроль відповіді. Неперевірену відповідь не надаю.",error:String(e.message||e).slice(0,160),diagnostics:{...extra,timing:progress.timings(calls),configuration:config?.revisions||null,calls,reference_context:activeSession?{allowed_reference_ids:oracleV03ReferenceIds(activeSession.knowledge)}:null,reference_detail:e.reference_detail||null,access_log:activeSession?.knowledge.access_log||[],limitations:activeSession?.knowledge.limitations||[],duration_ms:Date.now()-started}}}
 }
 async function oracleV03ProcedureSmoke(){
   const checks=[];
@@ -3242,6 +3306,42 @@ async function oracleV03RegressionSmoke(){
   ])await test("no_publication_"+name,async()=>{
     const x=await exercise({stream:true,change});
     return x.data.ok===false&&x.requests.length===expected&&!Object.hasOwn(x.data,"answer")&&!x.data.strategic_cards;
+  });
+  for(const stream of [false,true])await test("diagnostic_failure_"+(stream?"stream":"json"),async()=>{
+    const x=await exercise({stream,diagnostics:true,change:r=>r.neutral_search_ids=[]});
+    const f=x.data.diagnostics.failure;
+    return !x.data.ok&&f.code==="research_unreviewed_search"&&f.step==="research_validation"&&
+      f.path==="searches"&&f.detail.source_id==="R1"&&f.round===3&&f.phase==="research"&&
+      !x.data.answer&&x.requests.length===3;
+  });
+  await test("diagnostic_invalid_term_is_localized",async()=>{
+    const x=await exercise({stream:true,diagnostics:true,change:r=>r.terminology=[{
+      term:"Об’єкт",scope:"Тест",status:"confirmed",attested_forms:["Відсутня словоформа"],
+      claim_ids:["C1"],evidence_ids:["F1-1"]
+    }]});
+    const f=x.data.diagnostics.failure;
+    return f.path==="terminology[0]"&&f.code==="research_term_form"&&f.detail.evidence_ids[0]==="F1-1"&&
+      !JSON.stringify(x.data).includes("Відсутня словоформа");
+  });
+  await test("diagnostic_shape_path",async()=>{
+    const x=await exercise({diagnostics:true,change:r=>delete r.claims[0].purpose});
+    const f=x.data.diagnostics.failure;
+    return f.code==="research_shape"&&f.path==="research.claims[0].purpose";
+  });
+  await test("diagnostic_failure_is_private",async()=>{
+    const x=await exercise({stream:true,change:r=>r.neutral_search_ids=[]});
+    return !x.data.ok&&!x.data.diagnostics&&!JSON.stringify(x).includes("research_unreviewed_search");
+  });
+  await test("diagnostic_synthesis_failure",async()=>{
+    const x=await exercise({stream:true,diagnostics:true,change:(r,a)=>a.coverage=[]});
+    const f=x.data.diagnostics.failure;
+    return f.step==="synthesis_validation"&&f.code==="synthesis_missing_coverage"&&!x.data.answer;
+  });
+  await test("diagnostic_redacts_arbitrary_errors",()=>{
+    const f=oracleV03FailureLocation();
+    f.mark("research_model");f.point("claims[0]",{id:"private-data",statement:"private-data"});
+    const report=f.report(new Error("private-data"),[]);
+    return report.code==="unexpected_error"&&!JSON.stringify(report).includes("private-data");
   });
   const audit=(text,where)=>{
     const result={answer:"",sources:[],further_reading:[]},nav={strategic_cards:[],related_questions:[]};
