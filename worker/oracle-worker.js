@@ -306,6 +306,7 @@ const ORACLE_V03_OMISSION_ROLE=Object.freeze({
   lost_qualification:"essential",less_clarity:"explanatory",less_depth:"related"
 });
 const ORACLE_V03_SIGNIFICANCE_RULES=[
+  "Worker визначить значущість автоматично за omission. Вкажи лише один наслідок вилучення для кожного положення.",
   "Оціни кожне положення за предметом та наміром поточного запиту. Уяви відповідь без нього. У omission вкажи найістотнішу втрату, у purpose стисло назви конкретну функцію положення в цьому запиті.",
   "essential — без положення залишається без відповіді частина запиту (unanswered), викривляється зміст або обсяг поняття (distortion), зникає необхідна ланка пояснення (broken_link) чи істотна умова, межа або статус висновку (lost_qualification). Перевір також непрямо запитані передумови.",
   "explanatory — зміст і межі відповіді збережено, але пояснення стає менш зрозумілим (less_clarity). related — втрачається лише можливість поглиблення (less_depth). Сторонні положення пропусти.",
@@ -508,8 +509,31 @@ const ORACLE_V03_RESEARCH_SCHEMA=(()=>{
   });
 })();
 
+// One model decision per claim. Keep the full internal contract for synthesis.
+const ORACLE_V03_RESEARCH_OUTPUT_SCHEMA=(()=>{
+  const fields=ORACLE_V03_RESEARCH_SCHEMA.properties;
+  const {significance,...claim}=fields.claims.items.properties;
+  return oracleV03Obj({...fields,claims:{...fields.claims,items:oracleV03Obj({
+    ...claim,omission:{...claim.omission,description:significance.description}
+  })}});
+})();
+
+function oracleV03DeriveSignificance(raw,point){
+  if(!Array.isArray(raw?.claims))return raw;
+  return {...raw,claims:raw.claims.map((c,i)=>{
+    point?.("claims["+i+"].omission",c);
+    if(!c||typeof c!=="object"||Array.isArray(c)||!Object.hasOwn(c,"omission"))throw Error("research_shape");
+    if(Object.hasOwn(c,"significance")){
+      point?.("claims["+i+"].significance",c);
+      throw Error("research_shape");
+    }
+    if(typeof c.omission!=="string"||!Object.hasOwn(ORACLE_V03_OMISSION_ROLE,c.omission))throw Error("research_value");
+    return {...c,significance:ORACLE_V03_OMISSION_ROLE[c.omission]};
+  })};
+}
+
 function oracleV03ValidateResearch(research,knowledge,input,point){
-  // Check the same closed schema used for structured output, including nested
+  // Check the closed internal schema after derivation, including nested
   // objects. Proof of a reference's existence is not proof of its meaning.
   function check(value,schema,path="research"){
     point?.(path);
@@ -1727,8 +1751,9 @@ async function oracleV03ResearchAndAnswer(input,session,model,extra,progress,fau
   const context=phase=>({input,...session.navigation?.(phase,true),
     knowledge:oracleV03ModelEvidence(knowledge),allowed_reference_ids:oracleV03ReferenceIds(knowledge)});
   fault?.mark("research_model");
-  const candidate=await model("research",ORACLE_V03_RESEARCH_TASK,context("research"),ORACLE_V03_RESEARCH_SCHEMA,session);
+  const raw=await model("research",ORACLE_V03_RESEARCH_TASK,context("research"),ORACLE_V03_RESEARCH_OUTPUT_SCHEMA,session);
   fault?.mark("research_validation");
+  const candidate=oracleV03DeriveSignificance(raw,fault?.point);
   oracleV03ValidateResearch(candidate,knowledge,input,fault?.point);
   const research=oracleV03PremiseContext(candidate,input,knowledge);
   fault?.mark("research_review");
@@ -2155,7 +2180,7 @@ async function oracleV03ProcedureSmoke(){
   const retrieval={lookup:id=>ORACLE_V03_CATALOG.get(id),semantic:async()=>({hits:[{material_id:"МС-022",file_id:ORACLE_V03_CATALOG.get("МС-022").file_id,text:evidence}]}),address:async id=>({material_id:id,title:"Тест",text:evidence})};
   const researchFixture=()=>({
     subject:"Тест",intent:"Опис",neutral_search_ids:[],assumptions:[],terminology:[],
-    claims:[{id:"C1",kind:"author",statement:evidence,significance:"essential",omission:"unanswered",
+    claims:[{id:"C1",kind:"author",statement:evidence,omission:"unanswered",
       purpose:"Предмет",evidence_ids:["F1-1"],depends_on:[]}],
     aspects:[{part:"Опис",kind:"direct",claim_ids:["C1"],gap_ids:[]}],
     relations:[],conflicts:[],gaps:[],understanding:"sufficient"
@@ -2210,6 +2235,33 @@ async function oracleV03ProcedureSmoke(){
       {retrieval,fetcher,config:oracleV03FixtureConfig(),diagnostics:true});
     return {result,bodies};
   }
+  await test("research_single_omission_decision",async()=>{
+    const {result,bodies}=await traceRunForPair();
+    const schema=bodies[0].text.format.schema.properties.claims.items;
+    const ctx=JSON.parse(bodies[1].input[0].content);
+    return result.ok&&bodies.length===2&&schema.additionalProperties===false&&
+      !Object.hasOwn(schema.properties,"significance")&&!schema.required.includes("significance")&&
+      schema.required.includes("omission")&&schema.properties.omission.description===ORACLE_V03_SIGNIFICANCE_RULES&&
+      ctx.research.claims[0].significance==="essential";
+  });
+  await test("research_derived_roles_preserve_claims",()=>{
+    const losses=["unanswered","distortion","broken_link","lost_qualification","less_clarity","less_depth"];
+    const raw={claims:losses.map((omission,i)=>({...researchFixture().claims[0],id:"C"+(i+1),omission}))};
+    const derived=oracleV03DeriveSignificance(raw);
+    return derived.claims.map(c=>c.significance).join()==="essential,essential,essential,essential,explanatory,related"&&
+      derived.claims.every(({significance,...c},i)=>JSON.stringify(c)===JSON.stringify(raw.claims[i]));
+  });
+  for(const [name,change,code] of [
+    ["missing",c=>delete c.omission,"research_shape"],
+    ["unknown",c=>c.omission="constructor","research_value"],
+    ["array",c=>c.omission=["unanswered"],"research_value"],
+    ["duplicate_role",c=>c.significance="related","research_shape"],
+    ["no_core",c=>c.omission="less_depth","research_missing_core"]
+  ])await test("research_omission_blocks_"+name,async()=>{
+    const r=researchFixture();change(r.claims[0]);
+    const {result,bodies}=await traceRunForPair([r]);
+    return !result.ok&&result.error===code&&bodies.length===1;
+  });
   await test("navigation_synthesized_once_with_answer",async()=>{
     const {result,bodies}=await traceRunForPair();
     return result.ok&&bodies.length===2&&result.strategic_cards.length===2&&
@@ -2280,7 +2332,7 @@ async function oracleV03ProcedureSmoke(){
     return !r.ok&&r.answer!==good.answer&&r.error==="synthesis_"+code;
   });
   const protectedPair=(change,blocks=[])=>{
-    const r=researchFixture(),x=synthesisFixture();
+    const r=oracleV03DeriveSignificance(researchFixture()),x=synthesisFixture();
     const k={materials:[...knowledge.materials,{id:"МС-029",text:"Текст другого джерела."}],excerpts:[]};
     change(x,r,x.coverage[0],x.result.assessment.claims[0]);
     return oracleV03ValidateSynthesis(x,r,k,{review_blocks:blocks.map(evidence_id=>({evidence_id}))});
@@ -3300,7 +3352,7 @@ async function oracleV03RegressionSmoke(){
     const research={subject:"Ознака об’єкта",intent:"Визначення",neutral_search_ids:["R1"],
       assumptions:[],terminology:[],relations:[],conflicts:[],gaps:[],understanding:"sufficient",
       claims:[{id:"C1",statement,kind:"author",evidence_ids:["F1-1"],depends_on:[],purpose:"Визначення",
-        significance:"essential",omission:"unanswered"}],
+        omission:"unanswered"}],
       aspects:[{part:"Ознака",kind:"direct",claim_ids:["C1"],gap_ids:[]}]};
     const answer={decision:"accept",issues:[],review_decisions:[],
       result:{answer:statement,understanding:"sufficient",assessment:{subject:research.subject,gaps:[],
