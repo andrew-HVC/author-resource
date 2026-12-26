@@ -3,6 +3,8 @@
   "items": [
     {
       "id": "GR-001",
+      "width": 1110,
+      "height": 624,
       "page": "model",
       "section": "definition",
       "type": "image",
@@ -16,6 +18,8 @@
     },
     {
       "id": "GR-002",
+      "width": 1110,
+      "height": 624,
       "relatedSections": ["text:model:ms-026-s3"],
       "page": "model",
       "section": "principles",
@@ -30,6 +34,8 @@
     },
     {
       "id": "GR-003",
+      "width": 1110,
+      "height": 624,
       "page": "model",
       "section": "principles",
       "type": "image",
@@ -43,6 +49,8 @@
     },
     {
       "id": "GR-004",
+      "width": 1110,
+      "height": 624,
       "page": "model",
       "section": "principles",
       "type": "image",
@@ -56,6 +64,8 @@
     },
     {
       "id": "GR-005",
+      "width": 1110,
+      "height": 624,
       "page": "model",
       "section": "principles",
       "type": "image",
@@ -69,6 +79,8 @@
     },
     {
       "id": "GR-006",
+      "width": 1110,
+      "height": 624,
       "page": "model",
       "section": "principles",
       "type": "image",
@@ -82,6 +94,8 @@
     },
     {
       "id": "GR-007",
+      "width": 1123,
+      "height": 793,
       "page": "model",
       "section": "principles",
       "type": "image",
@@ -99,6 +113,8 @@
     },
     {
       "id": "GR-008",
+      "width": 1109,
+      "height": 623,
       "page": "model",
       "section": "principles",
       "type": "image",
@@ -116,6 +132,8 @@
     },
     {
       "id": "GR-009",
+      "width": 1109,
+      "height": 623,
       "page": "model",
       "section": "principles",
       "type": "image",
@@ -134,6 +152,8 @@
     },
     {
       "id": "GR-010",
+      "width": 1123,
+      "height": 793,
       "page": "model",
       "section": "principles",
       "type": "image",

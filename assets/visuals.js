@@ -156,6 +156,11 @@
       button.type="button";button.title="Збільшити графічний матеріал";
       button.setAttribute("aria-label","Збільшити: "+label(item.title,100));
       const image=document.createElement("img");
+      // Reserve the drawing’s space before resolving a gallery fragment or reading focus.
+      if(page==="schemes"&&Number.isInteger(item.width)&&Number.isInteger(item.height)&&item.width>0&&item.height>0){
+        image.width=item.width;
+        image.height=item.height;
+      }
       image.src=item.src;image.alt=label(item.alt);image.loading="lazy";image.decoding="async";
       button.append(image);
       button.addEventListener("click",()=>openImage(item));
