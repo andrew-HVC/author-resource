@@ -343,12 +343,15 @@ async function verifyGoogleIdToken(jwt,clientId){
     return valid?claims:null;
   }catch{return null;}
 }
-async function googleSignIn(env,body,cors){
+async function googleSignIn(env,body,cors,preview){
   const clientId=String(env.GOOGLE_CLIENT_ID||"").trim();
   if(!clientId)return bad(cors,"Google sign-in is not configured",503);
   const claims=await verifyGoogleIdToken(body?.credential,clientId);
   if(!claims)return bad(cors,"Google sign-in verification failed",401);
   const email=claims.email.trim().toLowerCase();
+  // Staging uses the existing verified administrator only. Do not create other sessions here.
+  if(preview&&!isOracleAdminMember(env,{kind:"member",email}))
+    return bad(cors,"Administrator access required on preview",403);
   const userId=crypto.randomUUID();
   await env.DB.prepare(
     "INSERT OR IGNORE INTO users(id,email,created_at,last_login_at) VALUES (?,?,?,?)"
@@ -761,7 +764,7 @@ async function chatRead(env,id,userId,cors,visibleSeq){
   return obj(cors,{ok:!!r.meta?.changes},r.meta?.changes?200:404);
 }
 
-async function dispatchPortalRequest(request,env,ctx,cors){
+async function dispatchPortalRequest(request,env,ctx,cors,preview){
   const u=new URL(request.url);
   const path=u.pathname.replace(/\/+$/,"");
   if(!path.startsWith("/access")&&!path.startsWith("/admin"))return null;
@@ -921,7 +924,7 @@ async function dispatchPortalRequest(request,env,ctx,cors){
   }
   if(request.method==="POST"&&path==="/access/google"){
     const b=await safeBody(request);if(!b)return bad(cors,"Invalid request");
-    return googleSignIn(env,b,cors);
+    return googleSignIn(env,b,cors,preview);
   }
   const who=await identifyUser(request,env);
   if(!who)return bad(cors,"Sign in required",401);
@@ -1331,7 +1334,7 @@ export default {
     // Disabled by default. Only the named staging deployment can opt in.
     const preview = /^vs_[a-zA-Z0-9]+$/.test(env.ORACLE_PREVIEW_VECTOR_STORE_ID || "") &&
       origin === "https://author-resource-test.pages.dev" &&
-      ["/", "/access/config", "/access/guest", "/access/me", "/access/logout",
+      ["/", "/access/config", "/access/guest", "/access/google", "/access/me", "/access/logout",
        "/access/feedback"].includes(new URL(request.url).pathname);
     const siteBase = preview ? origin + "/" : siteBaseForOrigin(origin);
     const cors = {
@@ -1372,7 +1375,7 @@ export default {
     if (new URL(request.url).pathname.startsWith("/access/") ||
         new URL(request.url).pathname.startsWith("/admin/")) {
       try {
-        const portal = await dispatchPortalRequest(request, env, ctx, cors);
+        const portal = await dispatchPortalRequest(request, env, ctx, cors, preview);
         if (portal) return portal;
       } catch {
         return json({ error: "Portal is temporarily unavailable" }, 503);
