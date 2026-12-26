@@ -25,99 +25,123 @@
     if(text!==undefined)el.textContent=text;
     return el;
   };
-  let viewer=null;
   function openImage(item){
-    if(!viewer){
-      viewer=document.createElement("dialog");
-      viewer.className="visual-viewer";
-      viewer.setAttribute("aria-label","Збільшений графічний матеріал");
-      const close=element("button","visual-viewer-close","Закрити ×");
-      close.type="button";
-      close.addEventListener("click",()=>viewer.close());
-      const panel=element("div","visual-panel");
-      panel.style.cssText="background:white;color:var(--ink);overflow:auto";
-      panel.append(close);
-      viewer.append(panel);
-      viewer.addEventListener("close",()=>{
-        if(document.fullscreenElement===panel)document.exitFullscreen().catch(()=>{});
-      });
-      viewer.addEventListener("click",e=>{
-        if(e.target===viewer)viewer.close();
-      });
-      document.body.append(viewer);
-    }
-    viewer.querySelectorAll(".visual-viewer-content").forEach(el=>el.remove());
-    const content=element("figure","visual-viewer-content");
-    const image=document.createElement("img");
-    image.src=item.src;image.alt=label(item.alt);image.decoding="async";
+    const viewer=element("dialog","visual-viewer");
+    viewer.setAttribute("aria-label",item.title);
+    viewer.style.cssText="inset:0;width:100%;height:100%;max-height:none;max-width:none;border:0;border-radius:0;margin:0;overflow:hidden";
+    const panel=element("div","visual-panel");
+    panel.style.cssText="display:flex;flex-direction:column;height:100%;background:#15201d";
     const toolbar=element("div","visual-tools");
+    toolbar.style.cssText="display:flex;flex-wrap:wrap;align-items:center;gap:6px;background:white;color:#20322a;padding:5px 8px;font:14px system-ui";
     const viewport=element("div","visual-viewport");
+    viewport.style.cssText="flex:1;min-height:0;position:relative;overflow:hidden;touch-action:none;user-select:none";
     viewport.tabIndex=0;
-    viewport.setAttribute("aria-label","Схема: масштабування та переміщення");
-    viewport.style.cssText="overflow:auto;max-height:65dvh;overscroll-behavior:contain;cursor:grab";
-    image.style.cssText="width:100%;max-width:none;max-height:none;height:auto;margin:0 auto;display:block;user-select:none";
+    viewport.setAttribute("aria-label","Клік або Enter — максимальний масштаб чи вся схема. Стрілки — переміщення.");
+    const image=element("img");
+    image.alt=label(item.alt);
     image.draggable=false;
-    let zoom=1;
-    const resize=(next,x=viewport.clientWidth/2,y=viewport.clientHeight/2)=>{
-      const old=zoom;
-      zoom=Math.max(1,Math.min(8,next));
-      const left=(viewport.scrollLeft+x)*zoom/old-x;
-      const top=(viewport.scrollTop+y)*zoom/old-y;
-      image.style.width=(zoom*100)+"%";
-      viewport.scrollLeft=left;viewport.scrollTop=top;
-      scale.textContent=Math.round(zoom*100)+"%";
-    };
+    image.style.cssText="position:absolute;max-width:none;max-height:none;display:block";
     const control=(title,fn)=>{
-      const b=element("button",null,title);b.type="button";
-      b.addEventListener("click",fn);toolbar.append(b);return b;
+      const b=element("button",null,title);
+      b.type="button";
+      b.style.cssText="font:inherit;color:inherit;background:#eff4ef;border:1px solid #cedbd1;border-radius:6px;min-width:34px;padding:5px 8px;cursor:pointer";
+      b.addEventListener("click",fn);
+      toolbar.append(b);
+      return b;
     };
-    control("−",()=>resize(zoom/1.25));
-    const scale=element("span",null,"100%");toolbar.append(scale);
-    control("+",()=>resize(zoom*1.25));
-    control("Скинути",()=>resize(1));
-    const panel=viewer.querySelector(".visual-panel");
-    if(document.fullscreenEnabled && panel.requestFullscreen){
-      const full=control("На весь екран",async ()=>{
-        try{
-          if(document.fullscreenElement===panel)await document.exitFullscreen();
-          else await panel.requestFullscreen();
-        }catch{
-          full.textContent="Повноекранний режим недоступний";
-        }
-      });
-      panel.onfullscreenchange=()=>{
-        const active=document.fullscreenElement===panel;
-        full.textContent=active?"Вийти з повноекранного режиму":"На весь екран";
-        viewport.style.maxHeight=active?"calc(100dvh - 140px)":"65dvh";
-      };
+    const max=8;
+    let zoom=1,cx=.5,cy=.5,drag=null;
+    const clamp=(n,a,b)=>Math.max(a,Math.min(b,n));
+    // Keep the focal point in image coordinates across screen rotations.
+    function render(){
+      const w=viewport.clientWidth,h=viewport.clientHeight;
+      if(!image.naturalWidth||!image.naturalHeight||!w||!h)return;
+      const fit=Math.min(w/image.naturalWidth,h/image.naturalHeight);
+      const iw=image.naturalWidth*fit*zoom,ih=image.naturalHeight*fit*zoom;
+      const bound=(c,size,frame)=>size<=frame ? .5 : clamp(c,frame/(2*size),1-frame/(2*size));
+      cx=bound(cx,iw,w);cy=bound(cy,ih,h);
+      Object.assign(image.style,{width:iw+"px",height:ih+"px",left:(w/2-cx*iw)+"px",top:(h/2-cy*ih)+"px",
+        cursor:drag?.moved?"grabbing":zoom===max?"zoom-out":"zoom-in"});
+      scale.textContent=Math.round(zoom*100)+"%";
+      minus.disabled=zoom===1;plus.disabled=zoom===max;
     }
+    function resize(next){
+      zoom=clamp(next,1,max);
+      if(zoom===1)cx=cy=.5;
+      render();
+    }
+    const minus=control("−",()=>resize(zoom/1.25));
+    const scale=element("span",null,"100%");
+    scale.style.cssText="min-width:5ch;text-align:center";
+    toolbar.append(scale);
+    const plus=control("+",()=>resize(zoom*1.25));
+    control("Вся схема",()=>resize(1));
     if(/^assets\/media\/[a-zA-Z0-9_\-/]+\.pdf$/i.test(item.pdf||"")&&!item.pdf.includes("..")){
       const pdf=element("a",null,"PDF");pdf.href=item.pdf;pdf.download="";toolbar.append(pdf);
     }
-    toolbar.style.cssText="display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:8px 0";
+    const close=control("Закрити ×",()=>viewer.close());
+    close.style.marginLeft="auto";
     viewport.addEventListener("wheel",e=>{
-      e.preventDefault();const rect=viewport.getBoundingClientRect();
-      resize(zoom*Math.exp(-e.deltaY*.002),e.clientX-rect.left,e.clientY-rect.top);
+      if(e.ctrlKey)return;
+      e.preventDefault();
+      const r=image.getBoundingClientRect();
+      if(!r.width)return;
+      const next=clamp(zoom*Math.exp(-e.deltaY*.002),1,max);
+      cx+=((e.clientX-r.left)/r.width-cx)*(1-zoom/next);
+      cy+=((e.clientY-r.top)/r.height-cy)*(1-zoom/next);
+      resize(next);
     },{passive:false});
-    let drag=null;
-    viewport.addEventListener("pointerdown",e=>{
-      if(e.pointerType==="touch"||e.button!==0)return;
-      drag=[e.clientX,e.clientY,viewport.scrollLeft,viewport.scrollTop];
-      viewport.setPointerCapture(e.pointerId);viewport.style.cursor="grabbing";
-    });
-    viewport.addEventListener("pointermove",e=>{
-      if(!drag)return;
-      viewport.scrollLeft=drag[2]+drag[0]-e.clientX;
-      viewport.scrollTop=drag[3]+drag[1]-e.clientY;
-    });
-    const endDrag=()=>{drag=null;viewport.style.cursor="grab";};
-    viewport.addEventListener("pointerup",endDrag);
-    viewport.addEventListener("pointercancel",endDrag);
-    viewport.addEventListener("lostpointercapture",endDrag);
-    viewport.append(image);content.append(toolbar,viewport);
-    content.append(element("figcaption",null,label(item.caption)));
-    panel.append(content);
+    image.onpointerdown=e=>{
+      if(!e.isPrimary||e.button!==0)return;
+      drag={id:e.pointerId,x:e.clientX,y:e.clientY,cx,cy,moved:false};
+      image.setPointerCapture(e.pointerId);
+    };
+    image.onpointermove=e=>{
+      if(drag?.id!==e.pointerId)return;
+      const dx=e.clientX-drag.x,dy=e.clientY-drag.y;
+      if(!drag.moved&&Math.hypot(dx,dy)<5)return;
+      drag.moved=true;
+      cx=drag.cx-dx/image.offsetWidth;cy=drag.cy-dy/image.offsetHeight;
+      render();
+    };
+    image.onpointerup=e=>{
+      if(drag?.id!==e.pointerId)return;
+      const moved=drag.moved;
+      drag=null;
+      if(moved)return render();
+      const r=image.getBoundingClientRect();
+      cx=(e.clientX-r.left)/r.width;cy=(e.clientY-r.top)/r.height;
+      resize(zoom===max?1:max);
+    };
+    image.onlostpointercapture=image.onpointercancel=()=>{drag=null;render();};
+    viewport.onkeydown=e=>{
+      const step=60;
+      switch(e.key){
+        case "Enter":case " ":resize(zoom===max?1:max);break;
+        case "ArrowLeft":cx-=step/image.offsetWidth;break;
+        case "ArrowRight":cx+=step/image.offsetWidth;break;
+        case "ArrowUp":cy-=step/image.offsetHeight;break;
+        case "ArrowDown":cy+=step/image.offsetHeight;break;
+        default:return;
+      }
+      e.preventDefault();render();
+    };
+    const observer=new ResizeObserver(render);
+    viewer.onclose=()=>{
+      observer.disconnect();
+      if(document.fullscreenElement===panel)document.exitFullscreen().catch(()=>{});
+      viewer.remove();
+    };
+    image.onload=render;
+    image.src=item.src;
+    viewport.append(image);panel.append(toolbar,viewport);viewer.append(panel);
+    document.body.append(viewer);
     viewer.showModal();
+    viewport.focus({preventScroll:true});
+    observer.observe(viewport);
+    // The dialog already fills the browser window if native fullscreen is unavailable.
+    if(document.fullscreenEnabled&&!document.fullscreenElement&&panel.requestFullscreen)
+      panel.requestFullscreen().catch(()=>{});
   }
   function drawItem(item){
     const figure=element("figure","visual-item");
