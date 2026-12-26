@@ -191,6 +191,31 @@
     figure.append(meta);
     return figure;
   }
+  async function linkSections(grid,items){
+    const linked=items.filter(item=>item.id&&Array.isArray(item.relatedSections));
+    if(!linked.length)return;
+    const response=await fetch("assets/context.json",{cache:"no-cache"});
+    if(!response.ok)return;
+    const catalog=await response.json();
+    if(catalog?.version!==1||!Array.isArray(catalog.items))return;
+    const sections=new Map(catalog.items.filter(x=>x?.type==="text").map(x=>[x.id,x]));
+    for(const item of linked){
+      const caption=grid.querySelector("#"+item.id+" figcaption");
+      if(!caption)continue;
+      for(const id of new Set(item.relatedSections)){
+        const section=sections.get(id);
+        const match=/^(ms-\d{3,5})-(s\d+)$/.exec(section?.section);
+        if(!match||section.page!==item.page||id!=="text:"+item.page+":"+section.section)continue;
+        const title=label(section.title);
+        if(!title)continue;
+        const row=element("span","visual-section");
+        const link=element("a",null,title);
+        link.href=match[1]+".html#"+match[2];
+        row.append(link);
+        caption.insertBefore(row,caption.querySelector(".visual-discuss"));
+      }
+    }
+  }
   async function init(){
     let response;
     try{
@@ -213,6 +238,8 @@
           grid.append(card);
         }
         document.getElementById("schemes-empty").hidden=items.length>0;
+        // Render the gallery even if the related text catalog is unavailable.
+        linkSections(grid,items).catch(()=>{});
         // The target did not exist when the browser first resolved the hash.
         if(/^#GR-\d{3,5}$/.test(location.hash)){
           const target=document.getElementById(location.hash.slice(1));

@@ -16,6 +16,7 @@
     },
     {
       "id": "GR-002",
+      "relatedSections": ["text:model:ms-026-s3"],
       "page": "model",
       "section": "principles",
       "type": "image",

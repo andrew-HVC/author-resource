@@ -486,14 +486,36 @@ async function resolveOracleFocus(rawFocus, siteBase = LEGACY_SITE_BASE) {
   if(!/^(?:text:(?:model|feniks|demo):[a-z][a-z0-9-]{0,49}|graphic:GR-[0-9]{3,5})$/.test(id))
     return null;
   const isGraphic=id.startsWith("graphic:");
-  const catalogUrl=siteBase+"assets/"+
-    (isGraphic?"visuals.json":"context.json");
-  try{
-    const r=await fetch(catalogUrl,{cf:{cacheTtl:120,cacheEverything:true}});
-    if(!r.ok)return null;
+  async function catalog(graphics){
+    const url=siteBase+"assets/"+(graphics?"visuals.json":"context.json");
+    const r=await fetch(url,{cf:{cacheTtl:120,cacheEverything:true},signal:AbortSignal.timeout(4000)});
+    if(!r.ok)return [];
     const data=await r.json();
-    if(data?.version!==1||!Array.isArray(data.items)||data.items.length>250)return null;
-    const item=data.items.find(x=>
+    return data?.version===1&&Array.isArray(data.items)&&data.items.length<=250
+      ? data.items.filter(x=>x&&typeof x==="object") : [];
+  }
+  // Resolve both directions from the same published relationship. Never follow a supplied URL.
+  async function related(item){
+    if(isGraphic?!Array.isArray(item.relatedSections):!/^ms-\d{3,5}-s\d+$/.test(item.section))return "";
+    const others=await catalog(!isGraphic);
+    const entries=[];
+    for(const other of others){
+      const [graphic,section]=isGraphic?[item,other]:[other,item];
+      if(graphic.page!==section.page||!/^GR-\d{3,5}$/.test(graphic.id)||
+         section.type!=="text"||!/^ms-\d{3,5}-s\d+$/.test(section.section)||
+         section.id!=="text:"+section.page+":"+section.section||
+         !Array.isArray(graphic.relatedSections)||!graphic.relatedSections.includes(section.id))continue;
+      const summary=isGraphic?section.content:graphic.caption;
+      if(typeof summary!=="string"||!summary.trim()||typeof other.title!=="string")continue;
+      entries.push((isGraphic?"Пов’язаний розділ ":"Опис пов’язаної схеми ")+
+        other.id+" · "+other.title.slice(0,160)+"\n"+summary.slice(0,1200));
+      if(entries.length===3)break;
+    }
+    return entries.length?"\n\n"+entries.join("\n\n").slice(0,2400):"";
+  }
+  try{
+    const items=await catalog(isGraphic);
+    const item=items.find(x=>
       isGraphic?("graphic:"+x.id===id):(x.id===id&&x.type==="text"));
     if(!item||typeof item!=="object"||
        !["model","feniks","demo"].includes(item.page))return null;
@@ -509,11 +531,11 @@ async function resolveOracleFocus(rawFocus, siteBase = LEGACY_SITE_BASE) {
         "Статус: "+String(item.status||"не вказано").slice(0,160),
         "Джерело: "+String(item.credit||"не вказано").slice(0,160)
       ].join("\n");
-      return {id,type:"graphic",title,content:information};
+      return {id,type:"graphic",title,content:information+await related(item).catch(()=>"")};
     }
     const text=String(item.content||"").slice(0,3500);
     if(!text.trim())return null;
-    return {id,type:"text",title,content:text};
+    return {id,type:"text",title,content:text+await related(item).catch(()=>"")};
   }catch{return null;}
 }
 
