@@ -1307,7 +1307,7 @@ export default {
   async fetch(request, env, ctx) {
     const origin = request.headers.get("Origin");
     // Disabled by default. Only the named staging deployment can opt in.
-    const preview = env.ORACLE_SCHEMES_PREVIEW === "1" &&
+    const preview = /^vs_[a-zA-Z0-9]+$/.test(env.ORACLE_PREVIEW_VECTOR_STORE_ID || "") &&
       origin === "https://author-resource-test.pages.dev" &&
       ["/", "/access/config", "/access/guest", "/access/me", "/access/logout",
        "/access/feedback"].includes(new URL(request.url).pathname);
@@ -3179,7 +3179,7 @@ export default {
           // relevant to the Model, source search is mandatory from turn one.
           tools: [{
             type: "file_search",
-            vector_store_ids: [env.ORACLE_VECTOR_STORE_ID],
+            vector_store_ids: [preview ? env.ORACLE_PREVIEW_VECTOR_STORE_ID : env.ORACLE_VECTOR_STORE_ID],
             max_num_results: needsEconomicObjectComparison ||
               asksSocioPoliticalClassification || asksCoercionRisk ||
               asksEconomicFoundations || asksAnthropoStructure ||
