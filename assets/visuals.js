@@ -213,6 +213,11 @@
           grid.append(card);
         }
         document.getElementById("schemes-empty").hidden=items.length>0;
+        // The target did not exist when the browser first resolved the hash.
+        if(/^#GR-\d{3,5}$/.test(location.hash)){
+          const target=document.getElementById(location.hash.slice(1));
+          if(target&&grid.contains(target))target.scrollIntoView({block:"start",behavior:"instant"});
+        }
         return;
       }
       const grouped=new Map();
