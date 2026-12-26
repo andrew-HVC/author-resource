@@ -34,7 +34,13 @@
       const close=element("button","visual-viewer-close","Закрити ×");
       close.type="button";
       close.addEventListener("click",()=>viewer.close());
-      viewer.append(close);
+      const panel=element("div","visual-panel");
+      panel.style.cssText="background:white;color:var(--ink);overflow:auto";
+      panel.append(close);
+      viewer.append(panel);
+      viewer.addEventListener("close",()=>{
+        if(document.fullscreenElement===panel)document.exitFullscreen().catch(()=>{});
+      });
       viewer.addEventListener("click",e=>{
         if(e.target===viewer)viewer.close();
       });
@@ -69,10 +75,22 @@
     const scale=element("span",null,"100%");toolbar.append(scale);
     control("+",()=>resize(zoom*1.25));
     control("Скинути",()=>resize(1));
-    if(document.fullscreenEnabled)control("На весь екран",()=>{
-      if(document.fullscreenElement)document.exitFullscreen().catch(()=>{});
-      else viewer.requestFullscreen().catch(()=>{});
-    });
+    const panel=viewer.querySelector(".visual-panel");
+    if(document.fullscreenEnabled && panel.requestFullscreen){
+      const full=control("На весь екран",async ()=>{
+        try{
+          if(document.fullscreenElement===panel)await document.exitFullscreen();
+          else await panel.requestFullscreen();
+        }catch{
+          full.textContent="Повноекранний режим недоступний";
+        }
+      });
+      panel.onfullscreenchange=()=>{
+        const active=document.fullscreenElement===panel;
+        full.textContent=active?"Вийти з повноекранного режиму":"На весь екран";
+        viewport.style.maxHeight=active?"calc(100dvh - 140px)":"65dvh";
+      };
+    }
     if(/^assets\/media\/[a-zA-Z0-9_\-/]+\.pdf$/i.test(item.pdf||"")&&!item.pdf.includes("..")){
       const pdf=element("a",null,"PDF");pdf.href=item.pdf;pdf.download="";toolbar.append(pdf);
     }
@@ -98,7 +116,7 @@
     viewport.addEventListener("lostpointercapture",endDrag);
     viewport.append(image);content.append(toolbar,viewport);
     content.append(element("figcaption",null,label(item.caption)));
-    viewer.append(content);
+    panel.append(content);
     viewer.showModal();
   }
   function drawItem(item){
