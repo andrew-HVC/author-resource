@@ -176,14 +176,17 @@ async function setupFocus(){
         typeof item.title!=="string"||!item.title.trim())return;
     focusContext=requestedFocus;
     const panel=document.getElementById("oracle-focus-panel");
-    document.getElementById("oracle-focus-title").textContent=item.title;
-    document.getElementById("oracle-focus-source").href=item.page+".html#"+item.section;
+    document.getElementById("oracle-focus-title").textContent=(isGraphic?item.id+" · ":"")+item.title;
+    const target=document.getElementById("oracle-focus-source");
+    const ep=/^(ms-\d{3,5})-(s\d+)$/.exec(item.section);
+    target.href=isGraphic?"schemes.html#"+item.id:
+      ep?ep[1]+".html#"+ep[2]:item.page+".html#"+item.section;
+    if(window.parent!==window){target.target="_blank";target.rel="noopener noreferrer";}
     panel.hidden=false;
     document.getElementById("question").placeholder="Поставте запитання саме про цей матеріал…";
   }catch{/* Bad or unavailable focus metadata must not block ordinary dialogue. */}
 }
 document.getElementById("oracle-focus-clear").addEventListener("click",()=>{
-  if(!focusContext)return;
   focusContext=null;
   document.getElementById("oracle-focus-panel").hidden=true;
   const url=new URL(location.href);
@@ -191,7 +194,7 @@ document.getElementById("oracle-focus-clear").addEventListener("click",()=>{
   window.history.replaceState(null,"",url.pathname+url.search+url.hash);
   document.getElementById("restart").click();
 });
-setupFocus();
+const focusReady=setupFocus();
 
 const questionLabel = document.getElementById("question-label");
 const send = document.getElementById("send");
@@ -595,6 +598,15 @@ async function askOracle(q, route = null) {
   guestLimitNotice.hidden=true;
   setThinking(true);
   try {
+    await focusReady;
+    if(requestedFocus&&!focusContext&&new URLSearchParams(location.search).has("focus")){
+      status.textContent="Не вдалося завантажити матеріал. Оновіть сторінку або відкрийте загальний діалог.";
+      const panel=document.getElementById("oracle-focus-panel");
+      panel.hidden=false;
+      document.getElementById("oracle-focus-title").textContent="Контекст недоступний";
+      document.getElementById("oracle-focus-source").hidden=true;
+      return;
+    }
     const response = await fetch("https://oracle-api.andrewdonenko.workers.dev/", {
       method: "POST",
       headers: {

@@ -1306,9 +1306,12 @@ function stripDuplicateContact(answer) {
 export default {
   async fetch(request, env, ctx) {
     const origin = request.headers.get("Origin");
-    const siteBase = siteBaseForOrigin(origin);
+    // Disabled by default. Only the named staging deployment can opt in.
+    const preview = env.ORACLE_SCHEMES_PREVIEW === "1" &&
+      origin === "https://author-resource-test.pages.dev";
+    const siteBase = preview ? origin + "/" : siteBaseForOrigin(origin);
     const cors = {
-      "Access-Control-Allow-Origin": SITE_ORIGINS.has(origin) ? origin : LEGACY_SITE_ORIGIN,
+      "Access-Control-Allow-Origin": (preview || SITE_ORIGINS.has(origin)) ? origin : LEGACY_SITE_ORIGIN,
       "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
       "Access-Control-Allow-Headers": "Content-Type, Authorization",
       "Cache-Control": "no-store",
@@ -1336,7 +1339,7 @@ export default {
       });
     };
 
-    if (origin && !SITE_ORIGINS.has(origin))
+    if (origin && !preview && !SITE_ORIGINS.has(origin))
       return new Response("Origin not allowed", { status: 403 });
 
     if (request.method === "OPTIONS")

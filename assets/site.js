@@ -79,6 +79,58 @@
     const iframe=oracleShell.querySelector("[data-oracle-frame]");
     if(toggle&&drawer&&close&&iframe){
       let hasLoaded=false;
+      let loadedFocus="";
+      const slug=location.pathname.split("/").pop().replace(/\.html$/,"");
+      const source=["feniks","demo"].includes(slug)?slug:"model";
+      const article=/^ms-\d{3,5}$/.test(slug);
+      const gallery=slug==="schemes";
+      if(article){
+        for(const section of document.querySelectorAll("article section[id]")){
+          if(!/^s\d+$/.test(section.id))continue;
+          const a=document.createElement("a");
+          a.className="focus-discuss";
+          a.href=oracleURL("text:model:"+slug+"-"+section.id,false);
+          a.target="_blank";
+          a.rel="noopener noreferrer";
+          a.textContent="Обговорити з Оракулом ↗";
+          a.setAttribute("aria-label","Обговорити з Оракулом: "+section.querySelector("h2")?.textContent);
+          section.append(a);
+        }
+      }
+      function readingFocus(){
+        if(!article&&!gallery)return "";
+        const nodes=document.querySelectorAll(article?"article section[id]":"#schemes-grid > [id]");
+        const top=Math.max(0,oracleShell.getBoundingClientRect().bottom);
+        const line=top+(innerHeight-top)*0.28;
+        let selected="",best=Infinity;
+        for(const node of nodes){
+          const box=node.getBoundingClientRect();
+          if(box.bottom<=top||box.top>=innerHeight)continue;
+          if(location.hash==="#"+node.id&&box.top>=top-10){selected=node.id;break;}
+          const d=Math.max(0,box.top-line,line-box.bottom);
+          if(d<best){selected=node.id;best=d;}
+        }
+        if(article&&!selected&&nodes.length)selected=nodes[0].id;
+        if(article&&/^s\d+$/.test(selected))return "text:model:"+slug+"-"+selected;
+        if(gallery&&/^GR-\d{3,5}$/.test(selected))return "graphic:"+selected;
+        return "";
+      }
+      function oracleURL(focus,embedded){
+        const params=new URLSearchParams({source});
+        if(embedded)params.set("embedded","1");
+        if(focus)params.set("focus",focus);
+        return "oracle.html?"+params;
+      }
+      function refreshLinks(){
+        const focus=drawer.hidden?readingFocus():loadedFocus;
+        for(const a of oracleShell.querySelectorAll(".oracle-standalone-link,.oracle-drawer-open"))
+          a.href=oracleURL(focus,false);
+      }
+      if(article||gallery){
+        for(const event of ["pointerdown","focusin","click","contextmenu"])
+          oracleShell.addEventListener(event,refreshLinks,true);
+        refreshLinks();
+      }
       let lastFocus=null;
       function updateHeaderHeight(){
         document.documentElement.style.setProperty("--oracle-header-height",
@@ -104,15 +156,20 @@
         if(returnFocus)toggle.focus({preventScroll:true});
       }
       function unfold(){
+        const focus=readingFocus();
         lastFocus=document.activeElement;
         updateHeaderHeight();
         drawer.hidden=false;
         toggle.setAttribute("aria-expanded","true");
-        if(!hasLoaded){
-          const source=location.pathname.endsWith("/feniks.html")?"feniks":
-            location.pathname.endsWith("/demo.html")?"demo":"model";
-          iframe.src="oracle.html?embedded=1&source="+encodeURIComponent(source);
-          hasLoaded=true;
+        if(!hasLoaded||loadedFocus!==focus){
+          const doc=iframe.contentDocument;
+          const busy=doc?.querySelector("#thread .user")||doc?.getElementById("question")?.value;
+          if(!hasLoaded||!busy||window.confirm("Ви перейшли до іншого матеріалу. Почати новий діалог? Попередня розмова й чернетка в цій панелі зникнуть. Скасувати — продовжити попередню розмову.")){
+            loadedFocus=focus;
+            iframe.src=oracleURL(focus,true);
+            hasLoaded=true;
+          }
+          refreshLinks();
         }else{
           window.requestAnimationFrame(focusOracleInput);
         }
