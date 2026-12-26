@@ -165,6 +165,18 @@
     const meta=element("figcaption","visual-caption");
     meta.append(element("strong",null,label(item.title,100)));
     meta.append(element("span",null,label(item.caption)));
+    if(Array.isArray(item.legend)){
+      const entries=item.legend.map(entry=>label(entry,150)).filter(Boolean);
+      if(entries.length){
+        const legend=element("div","visual-legend");
+        legend.setAttribute("role","group");
+        legend.setAttribute("aria-label","Умовні позначення");
+        for(const entry of entries){
+          legend.append(element("div",null,entry));
+        }
+        meta.append(legend);
+      }
+    }
     const status=label(item.status,120);
     if(status)meta.append(element("small","visual-status",status));
     const attribution=label(item.credit,150);
