@@ -8,11 +8,15 @@
 /* Fixed viewport feedback: visible even when the composer is off-screen. */
 .thinking-overlay[hidden]{display:none}
 .thinking-overlay{position:fixed;inset:0;z-index:1000;display:grid;place-items:center;padding:20px;background:rgba(19,39,29,.16);pointer-events:none}
-.thinking-card{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;min-width:205px;max-width:min(90vw,320px);padding:25px 30px;background:#fff;color:#24332d;border:1px solid #b8cabd;border-radius:18px;box-shadow:0 14px 45px rgba(19,39,29,.18);text-align:center}
+.thinking-card{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;min-width:205px;max-width:min(90vw,460px);padding:25px 30px;background:#fff;color:#24332d;border:1px solid #b8cabd;border-radius:18px;box-shadow:0 14px 45px rgba(19,39,29,.18);text-align:center}
 .thinking-dots{display:flex;align-items:center;justify-content:center;gap:9px;height:24px}
 .thinking-dot{width:11px;height:11px;border-radius:50%;background:#285e47;animation:oracle-thinking 1.2s ease-in-out infinite;opacity:.35}
 .thinking-dot:nth-child(2){animation-delay:.18s}
 .thinking-dot:nth-child(3){animation-delay:.36s}
+.oracle-steps{white-space:normal;font-size:.9rem;color:#425d50;margin:.5rem 0}
+.oracle-steps summary{cursor:pointer;font-weight:650}
+#oracle-progress,.oracle-steps ol{font-size:.9rem;text-align:left;line-height:1.5}
+#oracle-clock{font-variant-numeric:tabular-nums}
 .thinking-label{font-size:17px;font-weight:650;letter-spacing:.01em;white-space:nowrap}
 @keyframes oracle-thinking{0%,65%,100%{transform:translateY(0);opacity:.35}32%{transform:translateY(-8px);opacity:1}}
 @media (prefers-reduced-motion:reduce){.thinking-dot{animation:none;opacity:1}}
@@ -150,7 +154,7 @@
     Дозволяю зберігати текст моїх запитань і відповідей до 30 днів для аналізу та покращення Оракула.
   </label>
   <p class="access-privacy">Без цієї згоди зберігаються лише технічні показники та тематична категорія звернення. Не вводьте конфіденційні дані. Публікація запитань не передбачена. <a href="privacy.html" target="_blank" rel="noopener">Докладніше про приватність</a>.</p>
-</section><details id="legacy-auth"><summary>Службовий тестовий доступ</summary><div class="auth-settings"><label for="token">Тестовий пароль</label><input type="password" id="token" form="form" autocomplete="off" required minlength="24"><small>Введіть ORACLE_TEST_TOKEN, а не ключ OpenAI. Пароль не записується в код чи сховище сайту.</small></div></details><h2>Діалог</h2><div id="thread" aria-live="polite" aria-label="Історія діалогу"><p class="empty">Тут з’являться запитання та відповіді.</p></div><form id="form" class="composer"><label id="question-label" for="question">Ваше запитання Оракулу</label><textarea id="question" rows="7" required maxlength="4000" placeholder="Поставте запитання своїми словами…"></textarea><small>Можна поставити власне запитання або обрати одну з плашок вище. Контекст діалогу зберігається. Enter — надіслати, Shift+Enter — новий рядок.</small><button id="send" type="submit">Запитати Оракула</button></form><div id="result" role="status" aria-live="polite"></div><section id="guest-limit-notice" class="oracle-limit-notice" role="alert" aria-live="assertive" hidden><strong>Гостьова сесія завершена</strong><p id="guest-limit-message">Ви використали 5 безкоштовних запитань. Для продовження увійдіть або зареєструйтеся.</p><button type="button" id="guest-limit-signin">Перейти до входу / реєстрації</button></section><button id="restart" type="button" class="secondary">Новий діалог</button><p><small>Пам’ять діалогу: до 6 останніх обмінів. Історія не записується у сховище браузера та зникає після оновлення сторінки або закриття вкладки.</small></p><p><small>Запити та попередні репліки передаються через Cloudflare до OpenAI. Не вводьте конфіденційних відомостей. Кожен успішний запит використовує баланс API.</small></p></main><div id="thinking" class="thinking-overlay" role="status" aria-live="polite" aria-atomic="true" hidden><div class="thinking-card"><div class="thinking-dots" aria-hidden="true"><span class="thinking-dot"></span><span class="thinking-dot"></span><span class="thinking-dot"></span></div><div class="thinking-label">Оракул шаманить…</div></div></div><script src="assets/oracle-schemes.js"></script><script src="assets/visuals.js?v=oracle1"></script><script src="assets/oracle-auth.js?v=20261227-remember"></script><script>
+</section><details id="legacy-auth"><summary>Службовий тестовий доступ</summary><div class="auth-settings"><label for="token">Тестовий пароль</label><input type="password" id="token" form="form" autocomplete="off" required minlength="24"><small>Введіть ORACLE_TEST_TOKEN, а не ключ OpenAI. Пароль не записується в код чи сховище сайту.</small></div></details><h2>Діалог</h2><div id="thread" aria-live="polite" aria-label="Історія діалогу"><p class="empty">Тут з’являться запитання та відповіді.</p></div><form id="form" class="composer"><label id="question-label" for="question">Ваше запитання Оракулу</label><textarea id="question" rows="7" required maxlength="4000" placeholder="Поставте запитання своїми словами…"></textarea><small>Можна поставити власне запитання або обрати одну з плашок вище. Контекст діалогу зберігається. Enter — надіслати, Shift+Enter — новий рядок.</small><button id="send" type="submit">Запитати Оракула</button></form><div id="result" role="status" aria-live="polite"></div><section id="guest-limit-notice" class="oracle-limit-notice" role="alert" aria-live="assertive" hidden><strong>Гостьова сесія завершена</strong><p id="guest-limit-message">Ви використали 5 безкоштовних запитань. Для продовження увійдіть або зареєструйтеся.</p><button type="button" id="guest-limit-signin">Перейти до входу / реєстрації</button></section><button id="restart" type="button" class="secondary">Новий діалог</button><p><small>Пам’ять діалогу: до 6 останніх обмінів. Історія не записується у сховище браузера та зникає після оновлення сторінки або закриття вкладки.</small></p><p><small>Запити та попередні репліки передаються через Cloudflare до OpenAI. Не вводьте конфіденційних відомостей. Кожен успішний запит використовує баланс API.</small></p></main><div id="thinking" class="thinking-overlay" role="status" aria-live="polite" aria-atomic="true" hidden><div class="thinking-card"><div class="thinking-dots" aria-hidden="true"><span class="thinking-dot"></span><span class="thinking-dot"></span><span class="thinking-dot"></span></div><div class="thinking-label">Хід опрацювання запиту</div><div id="oracle-progress"></div><div id="oracle-clock" aria-hidden="true"></div></div></div><script src="assets/oracle-schemes.js"></script><script src="assets/visuals.js?v=oracle2"></script><script src="assets/oracle-auth.js?v=20261227-remember"></script><script>
 const form = document.getElementById("form");
 const token = document.getElementById("token");
 const question = document.getElementById("question");
@@ -212,6 +216,37 @@ const questionLabel = document.getElementById("question-label");
 const send = document.getElementById("send");
 const status = document.getElementById("result");
 const thinking = document.getElementById("thinking");
+function startProgress(){
+  const started=performance.now();
+  const elapsed=()=>((performance.now()-started)/1000).toFixed(1).replace(".",",")+" с";
+  const rows=[],panel=document.getElementById("oracle-progress"),clock=document.getElementById("oracle-clock");
+  panel.replaceChildren();
+  clock.textContent=elapsed();
+  const timer=setInterval(()=>clock.textContent=elapsed(),200);
+  return {
+    step(label){
+      const text=elapsed()+" · "+label;
+      rows.push(text);
+      const row=document.createElement("div");
+      row.textContent=text;
+      panel.append(row);
+    },
+    finish(card){
+      const details=document.createElement("details"),summary=document.createElement("summary");
+      details.className="oracle-steps";
+      summary.textContent="Хід опрацювання запиту · "+elapsed();
+      const list=document.createElement("ol");
+      for(const text of rows){
+        const row=document.createElement("li");
+        row.textContent=text;
+        list.append(row);
+      }
+      details.append(summary,list);
+      card.querySelector(".body").before(details);
+    },
+    stop(){clearInterval(timer);}
+  };
+}
 function setThinking(isThinking) {
   thinking.hidden = !isThinking;
   document.getElementById("thread").setAttribute("aria-busy", String(isThinking));
@@ -385,7 +420,7 @@ function articleNavigationFallback(question, answer, domain) {
   }));
 }
 
-function addMessage(role, content, sources = [], truncated = false, suggestions = [], engagementOffer = false, engagementFocus = "none", engagementTopic = "Модель середовища", originalQuestion = "", engagementMode = "none", sourceIssue = null, relatedTopics = [], testableIssue = null) {
+function addMessage(role, content, sources = [], truncated = false, suggestions = [], engagementOffer = false, engagementFocus = "none", engagementTopic = "Модель середовища", originalQuestion = "", engagementMode = "none", sourceIssue = null, relatedTopics = [], testableIssue = null, scheme = null) {
   sources = [...new Set(sources.map(displaySourceName).filter(Boolean))];
   const placeholder = thread.querySelector(".empty");
   if (placeholder) placeholder.remove();
@@ -418,6 +453,7 @@ function addMessage(role, content, sources = [], truncated = false, suggestions 
       const copiedQuestion = String(originalQuestion || displayedQuestion || "").trim();
       const text = "Ви\n\n" + copiedQuestion +
         "\n\nОракул\n\n" + String(content || "").trim() +
+        (scheme ? "\n\n"+scheme.id+" · "+scheme.title+"\n"+new URL("schemes.html#"+scheme.id,location.href).href : "")+
         (sources.length ? "\n\nДжерела: " + sources.join("; ") : "");
       try {
         await copyAnswer(text);
@@ -434,7 +470,7 @@ function addMessage(role, content, sources = [], truncated = false, suggestions 
 
   card.append(header, body);
   if(role==="assistant"&&originalQuestion){
-    window.showOracleScheme?.(body,originalQuestion,content,focusContext,history.at(-2)?.content||"");
+    window.showOracleScheme?.(body,originalQuestion,content,focusContext,history.at(-2)?.content||"",scheme);
   }
   if (sources.length) {
     const refs = document.createElement("div");
@@ -611,7 +647,9 @@ async function askOracle(q, route = null) {
   // Keep this area clear for errors and actionable notices.
   status.textContent = "";
   guestLimitNotice.hidden=true;
+  const progress=startProgress();
   setThinking(true);
+  progress.step("Перевіряю контекст діалогу");
   try {
     await focusReady;
     if(requestedFocus&&!focusContext&&new URLSearchParams(location.search).has("focus")){
@@ -622,6 +660,12 @@ async function askOracle(q, route = null) {
       document.getElementById("oracle-focus-source").hidden=true;
       return;
     }
+    progress.step("Звіряю запит із каталогом схем");
+    let scheme=await window.findOracleScheme?.(q,"",focusContext,history.at(-2)?.content||"");
+    const requestFocus=focusContext||(scheme?"graphic:"+scheme.id:null);
+    if(scheme)progress.step("Знайдено "+scheme.id+" · "+scheme.title);
+    const displayNote=scheme?"\n\n[Інтерфейс сайту додасть до відповіді авторську планувальну схему "+scheme.id+" «"+scheme.title+"». Поясни її зв’язок із запитанням за матеріалами Моделі. Не малюй текстових схем, ASCII, блок-схем або умовних замінників. Не вигадуй графічних деталей.]":"";
+    progress.step("Очікую на відповідь Оракула");
     const response = await fetch("https://oracle-api.andrewdonenko.workers.dev/", {
       method: "POST",
       headers: {
@@ -629,7 +673,7 @@ async function askOracle(q, route = null) {
         "Authorization": "Bearer " + credential
       },
       body: JSON.stringify({
-        question: q, navigation_route: route, history: history.slice(-12),
+        question: q.length+displayNote.length<=4000?q+displayNote:q, navigation_route: route, history: history.slice(-12),
         conversation_domain: conversationDomain,
         model_discovered: modelDiscovered,
         engagement_shown: engagementShown,
@@ -637,7 +681,7 @@ async function askOracle(q, route = null) {
         source_issue_keys: [...offeredIssueKeys].slice(-40),
         contextual_followup: route === null && history.length > 0,
         analytics_consent:window.OracleAccess?.consent?.()===true,
-        focus_context:focusContext,
+        focus_context:requestFocus,
         source_page:window.OracleAccess?.source?.()||"oracle"
       }),
       cache: "no-store",
@@ -664,7 +708,7 @@ async function askOracle(q, route = null) {
       if(response.status>=500){
         const preview=document.createElement("div");
         status.append(preview);
-        window.showOracleScheme?.(preview,q,"",focusContext,history.at(-2)?.content||"");
+        window.showOracleScheme?.(preview,q,"",focusContext,history.at(-2)?.content||"",scheme);
       }
       return;
     }
@@ -693,6 +737,11 @@ async function askOracle(q, route = null) {
       return;
     }
 
+    progress.step("Отримано відповідь Оракула");
+    if(scheme&&data.focus_applied==="graphic:"+scheme.id)progress.step("Сервер підтвердив контекст "+scheme.id);
+    if(!scheme&&/схем|ілюстрац/i.test(q)){
+      scheme=await window.findOracleScheme?.(q,data.answer,focusContext,history.at(-2)?.content||"");
+    }
     addMessage("user", q);
     const latestAnswer = addMessage("assistant", data.answer,
       Array.isArray(data.sources) ? data.sources : [],
@@ -709,7 +758,8 @@ async function askOracle(q, route = null) {
         item && typeof item.label === "string" && typeof item.query === "string")
         ? data.related_topics
         : [],
-      data.testable_issue && typeof data.testable_issue === "object" ? data.testable_issue : null);
+      data.testable_issue && typeof data.testable_issue === "object" ? data.testable_issue : null,scheme);
+    progress.finish(latestAnswer);
     window.OracleAccess?.onAnswer?.(data);
     window.OracleAccess?.feedback?.(latestAnswer,data.answer_id);
     // Keep reading position at the START of the new answer,
@@ -757,6 +807,7 @@ async function askOracle(q, route = null) {
     status.textContent = "Не вдалося з’єднатися із сервером. " +
       "Перевірте доступність Worker і налаштування CORS.";
   } finally {
+    progress.stop();
     setThinking(false);
     send.disabled = false;
     question.disabled = false;

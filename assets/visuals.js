@@ -224,19 +224,29 @@
     }
   }
   if(page==="oracle"){
-    window.showOracleScheme=async (anchor,question,answer,focus,previous)=>{
+    window.findOracleScheme=async (question,answer,focus,previous)=>{
       try{
-        const response=await fetch("assets/visuals.json",{cache:"no-cache"});
+        const response=await fetch("assets/visuals.json",{cache:"no-cache",signal:AbortSignal.timeout(2500)});
         if(!response.ok)return;
         const manifest=await response.json();
         if(manifest?.version!==1||!Array.isArray(manifest.items))return;
         const items=manifest.items.filter(item=>valid(item)&&item.page==="model"&&item.id);
-        const item=window.selectOracleScheme(items,question,answer,focus,previous);
+        return window.selectOracleScheme(items,question,answer,focus,previous);
+      }catch{return undefined;}
+    };
+    window.showOracleScheme=async (anchor,question,answer,focus,previous,chosen)=>{
+      try{
+        const item=chosen||await window.findOracleScheme(question,answer,focus,previous);
         if(!item||!anchor.isConnected)return;
         const figure=drawItem(item);
         figure.classList.add("oracle-scheme");
         figure.querySelector("figcaption").prepend(element("small",null,
           (answer?"Планувальна схема":"З каталогу сайту · відповідь Оракула недоступна")+" · "+item.id));
+        const pageLink=element("a",null,"Відкрити "+item.id+" у каталозі ↗");
+        pageLink.href="schemes.html#"+item.id;
+        pageLink.target="_blank";
+        pageLink.rel="noopener noreferrer";
+        figure.querySelector("figcaption").append(pageLink);
         anchor.append(figure);
         await linkSections(figure,[item]);
       }catch{/* The dialogue remains usable without illustrations. */}
