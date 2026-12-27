@@ -32,7 +32,7 @@ jobs:
       - name: Syntax and regression checks
         run: |
           cp worker/oracle-worker.js /tmp/oracle-verified.mjs
-          printf '\nconst smoke = await oracleV03AllSmoke(); console.log(JSON.stringify(smoke,null,2)); if (!smoke.ok || smoke.passed !== smoke.total || smoke.total < 364) process.exit(1);\n' >> /tmp/oracle-verified.mjs
+          printf '\nconst smoke = await oracleV03AllSmoke(); console.log(JSON.stringify(smoke,null,2)); if (!smoke.ok || smoke.passed !== smoke.total || smoke.total < 372) process.exit(1);\n' >> /tmp/oracle-verified.mjs
           node --check /tmp/oracle-verified.mjs
           node /tmp/oracle-verified.mjs
           node --check worker/deploy-oracle-experimental.mjs
@@ -41,3 +41,40 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: node worker/deploy-oracle-experimental.mjs
+      - name: Authorized live research check (optional)
+        env:
+          ORACLE_TEST_TOKEN: ${{ secrets.ORACLE_TEST_TOKEN }}
+        run: |
+          node --input-type=module <<'NODE'
+          const token=process.env.ORACLE_TEST_TOKEN;
+          if(!token){console.log("Live check skipped: ORACLE_TEST_TOKEN not configured.");process.exit(0)}
+          const endpoint="https://oracle-api-experimental.andrewdonenko.workers.dev/test/procedures-v03";
+          const request=async body=>{
+            const r=await fetch(endpoint,{method:"POST",redirect:"error",cache:"no-store",
+              headers:{Authorization:"Bearer "+token,"Content-Type":"application/json"},
+              body:JSON.stringify(body),signal:AbortSignal.timeout(180000)});
+            if(!r.ok)throw Error("HTTP "+r.status);
+            return r.json();
+          };
+          const safeCode=x=>typeof x==="string"&&/^(?:research|synthesis|assessment|reference|invalid|config|model|openai)_[a-z0-9_]{1,80}$/.test(x)?x:"unclassified";
+          const safePath=x=>typeof x==="string"&&/^(?:terminology|aspects|claims|relations|gaps|research|assumptions|searches)(?:\[\d+\]|\.[a-z_]+)*$/.test(x)?x:null;
+          const count=x=>Number.isSafeInteger(x)&&x>=0?x:null;
+          const termLocations=x=>(Array.isArray(x)?x:[]).slice(0,64).filter(r=>count(r?.term_index)!==null).map(r=>({term_index:r.term_index,form_indexes:(Array.isArray(r.form_indexes)?r.form_indexes:[]).filter(n=>count(n)!==null).slice(0,64)}));
+          try{
+            const cfg=await request({mode:"config-live"});
+            if(!cfg.ok||cfg.inventory?.expected!==cfg.inventory?.actual||
+              cfg.inventory?.missing?.length!==0||cfg.inventory?.extra?.length!==0||
+              cfg.inventory?.not_completed?.length!==0||cfg.inventory?.store_status!=="completed") {
+              console.log("Live configuration check failed.");process.exit(1);
+            }
+            console.log(JSON.stringify({check:"inventory",expected:count(cfg.inventory.expected),actual:count(cfg.inventory.actual)}));
+            const live=await request({mode:"live",question:"Поясни роль екологічного каркаса в Моделі середовища на основі МС-022.",history:[]});
+            const d=live.diagnostics||{}, f=d.failure||{};
+            console.log(JSON.stringify({check:"research",ok:live.ok===true,error:live.ok?null:safeCode(live.error),
+              failure:live.ok?null:{code:safeCode(f.code),path:safePath(f.path),term_form_failures:termLocations(f.term_form_failures)},
+              repairs:(Array.isArray(d.research_repairs)?d.research_repairs:[]).slice(0,2).map(r=>({code:safeCode(r.code),path:safePath(r.path),validated:r.status==="validated"})),
+              model_calls:count(d.timing?.model_calls),duration_ms:count(d.duration_ms),
+              answer_present:live.ok===true&&typeof live.answer==="string"&&live.answer.trim().length>0},null,2));
+            if(live.ok!==true||typeof live.answer!=="string"||!live.answer.trim())process.exit(1);
+          }catch{console.log("Live check transport or response error (details suppressed).");process.exit(1)}
+          NODE
