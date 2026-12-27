@@ -41,7 +41,7 @@ jobs:
           };
           const count=x=>Number.isSafeInteger(x)&&x>=0?x:null;
           const code=x=>typeof x==="string"&&/^(?:research|synthesis|assessment|reference|invalid|config|model|openai)_[a-z0-9_]{1,80}$/.test(x)?x:"unclassified";
-          const path=x=>typeof x==="string"&&/^(?:terminology|aspects|claims|relations|gaps|research|assumptions|searches)(?:\[\d+\]|\.[a-z_]+)*$/.test(x)?x:null;
+          const path=x=>typeof x==="string"&&/^(?:terminology|aspects|claims|relations|gaps|research|assumptions|searches|findings|statements|resolved_gaps|review_decisions|synthesis)(?:\[\d+\]|\.[a-z_]+)*$/.test(x)?x:null;
           const ids=x=>(Array.isArray(x)?x:[]).map(r=>r?.id).filter(v=>typeof v==="string"&&/^(?:МС|АТ|СМ|АМ|РМС|ТП|ГР|GR)-\d{2,3}$/.test(v)).slice(0,16);
           const tests=[
             ["energy_infrastructure","Як у Моделі середовища взаємопов’язані енергетична архітектура території, інфраструктурний поліфункціональний комплекс та лінійний інфраструктурний каркас? У якій послідовності вони проектуються?"],
@@ -51,7 +51,7 @@ jobs:
           try{
             const suite=await request({mode:"all"});
             const cfg=await request({mode:"config-live"});
-            if(suite.ok!==true||suite.total!==388||suite.passed!==388||cfg.ok!==true||
+            if(suite.ok!==true||suite.total!==443||suite.passed!==443||cfg.ok!==true||
               cfg.configuration?.release!=="v03-corpus-20261223-r05"||
               cfg.inventory?.expected!==106||cfg.inventory?.actual!==106||cfg.inventory?.store_status!=="completed"||
               cfg.inventory?.missing?.length!==0||cfg.inventory?.extra?.length!==0||cfg.inventory?.not_completed?.length!==0){
@@ -70,7 +70,10 @@ jobs:
                 console.log(JSON.stringify({test:id,ok,error:ok?null:code(live.error),
                   failure:ok?null:{code:code(f.code),path:path(f.path)},
                   understanding:ok&&["sufficient","limited"].includes(live.understanding)?live.understanding:null,
-                  source_ids:ok?ids(live.sources):[],model_calls:count(d.timing?.model_calls),
+                  source_ids:ok?ids(live.sources):[],answer_chars:ok?count(live.answer.length):null,
+                  limitation_count:ok&&Array.isArray(live.limitations)?live.limitations.length:null,
+                  control_decision:ok&&["accept","correct","limit"].includes(live.control?.decision)?live.control.decision:null,
+                  model_calls:count(d.timing?.model_calls),
                   duration_ms:count(d.duration_ms),transport_ms:Date.now()-started,
                   input_tokens:calls.reduce((n,c)=>n+(count(c.usage?.input_tokens)||0),0),
                   output_tokens:calls.reduce((n,c)=>n+(count(c.usage?.output_tokens)||0),0),
