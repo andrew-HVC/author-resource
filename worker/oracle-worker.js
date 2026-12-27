@@ -336,7 +336,7 @@ const ORACLE_V03_PREMISE_RULES=[
 ].join("\n");
 const ORACLE_V03_TERM_RULES=[
   "Перевіряй обсяг понять у всьому викладі, включно з перефразуваннями, заголовками, описами джерел, плашками та питаннями. Збережи уточнення, предмет і межі застосування у scope. Не поширюй назву частини на ціле.",
-  "term — назва, яку перевіряєш. Для confirmed і restricted у attested_forms наведи засвідчені в evidence_ids словоформи або повні вужчі назви. За розриву визначення додай суміжні блоки. Збіг слів сам по собі не доводить тотожності понять.",
+  "term — назва, яку перевіряєш. Для confirmed і restricted у attested_forms скопіюй лише дослівно засвідчені в evidence_ids словоформи або повні вужчі назви. Не перетворюй їх на називний відмінок, не доповнюй словами, яких немає у відповідному фрагменті. Достатньо однієї дослівної форми, якщо інших не потрібно для встановлення обсягу. За розриву визначення додай суміжні блоки. Збіг слів сам по собі не доводить тотожності понять.",
   "Для unverified залиш attested_forms порожнім. Не приписуй таку назву автору. У claim_ids познач положення, до яких стосується перевірка."
 ].join("\n");
 
@@ -389,10 +389,10 @@ function oracleV03CheckPremises(research,knowledge,input,byId,refs,point){
 
 // Match only consecutive blocks of the same full text or the same excerpt.
 // The order in which the model cited them is immaterial.
-function oracleV03CheckTermForms(term,index){
+function oracleV03InvalidTermForms(term,index){
   const forms=term.attested_forms;
   if((term.status==="unverified")!==(forms.length===0))throw Error("research_term_status");
-  if(!forms.length)return;
+  if(!forms.length)return [];
   const selected=new Set(term.evidence_ids),runs=[];
   for(const id of selected){
     const [prefix,n]=id.split("-");
@@ -401,13 +401,18 @@ function oracleV03CheckTermForms(term,index){
     for(let i=Number(n)+1;selected.has(prefix+"-"+i);i++)text+=index.get(prefix+"-"+i).text;
     runs.push(oracleV03TermKey(text));
   }
-  for(const form of forms){
+  const invalid=[];
+  for(const [i,form] of forms.entries()){
     const key=oracleV03TermKey(form);
-    if(!/[\p{L}\p{N}]/u.test(key))throw Error("research_term_form");
+    if(!/[\p{L}\p{N}]/u.test(key)){invalid.push(i);continue}
     const escaped=key.replace(/[.*+?^${}()|[\]\\]/g,"\\$&");
     const match=new RegExp("(?<![\\p{L}\\p{N}])"+escaped+"(?![\\p{L}\\p{N}])","u");
-    if(!runs.some(text=>match.test(text)))throw Error("research_term_form");
+    if(!runs.some(text=>match.test(text)))invalid.push(i);
   }
+  return invalid;
+}
+function oracleV03CheckTermForms(term,index){
+  if(oracleV03InvalidTermForms(term,index).length)throw Error("research_term_form");
 }
 
 // K-06.4. A request can have independent parts, branches and feedback.
@@ -606,11 +611,20 @@ function oracleV03ValidateResearch(research,knowledge,input,point){
   point?.("claims.depends_on");
   if(ready.length!==claims.length)throw Error("research_circular_basis");
   oracleV03CheckPremises(research,knowledge,input,byId,refs,point);
+  const termFailures=[];
   for(const [i,t] of terminology.entries()){
     point?.("terminology["+i+"]",t);
     evidence(t.evidence_ids,t.status!=="unverified");
     refs(t.claim_ids,t.status==="unverified"?0:1);
-    oracleV03CheckTermForms(t,index);
+    const form_indexes=oracleV03InvalidTermForms(t,index);
+    if(form_indexes.length)termFailures.push({term_index:i,form_indexes});
+  }
+  if(termFailures.length){
+    const {term_index}=termFailures[0];
+    point?.("terminology["+term_index+"]",terminology[term_index]);
+    const e=Error("research_term_form");
+    e.term_form_failures=termFailures;
+    throw e;
   }
   for(const [i,r] of relations.entries()){
     point?.("relations["+i+"]",r);
@@ -1765,28 +1779,31 @@ async function oracleV03ResearchAndAnswer(input,session,model,extra,progress,fau
     const candidate=oracleV03DeriveSignificance(value,fault.point);
     return oracleV03ValidateResearch(candidate,knowledge,input,fault.point);
   };
-  // Two bounded, distinct corrections at most; every candidate passes the same full gate.
+  // Two bounded corrections at most, only for a different failure location or set;
+  // every candidate passes the same full gate.
   const repairable=new Set(["research_term_form","research_missing_transition","research_nonessential_link"]);
   const attempted=new Set(),repairs=[];
   let candidate,working=raw;
   for(;;){
     try{candidate=validate(working);break}
     catch(e){
-      if(!repairable.has(e?.message)||attempted.has(e.message)||attempted.size>=2)throw e;
-      const {code,path,detail}=fault.report(e,[]);
-      const failure={code,path,detail};
-      attempted.add(code);
+      if(!repairable.has(e?.message)||attempted.size>=2)throw e;
+      const {code,path,detail,term_form_failures}=fault.report(e,[]);
+      const failure={code,path,detail,...(term_form_failures?{term_form_failures}:{})};
+      const fingerprint=JSON.stringify(failure);
+      if(attempted.has(fingerprint))throw e;
+      attempted.add(fingerprint);
       const repair={...failure,status:"attempted"};
       repairs.push(repair);
       if(trace){extra.research_repair=repair;extra.research_repairs=repairs;}
       fault.mark("research_repair_model");
       working=await model("research",ORACLE_V03_RESEARCH_TASK+"\n"+
         "Контрольоване коригування: previous_research — неперевірений результат, validation_error — точне місце відмови. "+
-        "Поверни весь виправлений research за тією самою схемою. Перевір усі словоформи за указаними блоками, за відсутності засвідчення чесно познач статус і прогалину за потреби. "+
+        "Поверни весь виправлений research за тією самою схемою. term_form_failures містить усі виявлені незасвідчені форми: term_index — індекс у terminology, form_indexes — індекси в attested_forms, відлік від нуля. Виправ кожну з них дослівною формою з відповідних блоків; не змінюй уже засвідчені форми без змістової підстави. За відсутності засвідчення чесно познач статус і прогалину за потреби. "+
         "Перевір усі aspects: кожен ID вузла та визначальна basis_id переходу мають бути essential за реальним наслідком вилучення. Для research_nonessential_link звір необхідність саме зазначеного claim_id або підстав переходу; пояснювальні й суміжні положення збережи поза визначальним шляхом, якщо вони справді не є необхідними. Не підвищуй і не знижуй omission формально. "+
         "Для переходу перевір тип, напрямок, суміжні ID і визначальну підставу за джерелами; не вигадуй зв’язок, а за відсутності знань познач прогалину. Перевір усі essential на повне охоплення. "+
         "Не вилучай необхідні положення лише для проходження контролю. Не змінюй предмет запиту. Не формуй відповідь.",
-        {...context("research"),previous_research:working,validation_error:failure,previous_validation_errors:repairs.slice(0,-1).map(({code,path,detail})=>({code,path,detail}))},ORACLE_V03_RESEARCH_OUTPUT_SCHEMA,session,{allowRetrieval:false});
+        {...context("research"),previous_research:working,validation_error:failure,previous_validation_errors:repairs.slice(0,-1).map(({status,...failure})=>failure)},ORACLE_V03_RESEARCH_OUTPUT_SCHEMA,session,{allowRetrieval:false});
     }
   }
   if(repairs.length)repairs[repairs.length-1].status="validated";
@@ -1874,7 +1891,14 @@ function oracleV03FailureLocation(){
     const code=/^(?:(?:research|synthesis|assessment|reference|invalid|config)_[a-z0-9_]{1,80}|dialogue_context_capacity|model_generated_link|mixed_result_and_retrieval|unexpected_retrieval_tool_calls|procedure_continuation_exhausted)$/.test(message)
       ?message:e instanceof TypeError?"type_error":e instanceof SyntaxError?"syntax_error":"unexpected_error";
     const last=calls.at(-1);
-    return {code,step,path,detail,phase:last?.phase??null,round:last?.round??null};
+    const result={code,step,path,detail,phase:last?.phase??null,round:last?.round??null};
+    // Only bounded numeric locations, never raw model text or source passages.
+    if(code==="research_term_form"&&Array.isArray(e?.term_form_failures)){
+      const valid=n=>Number.isSafeInteger(n)&&n>=0;
+      result.term_form_failures=e.term_form_failures.filter(r=>valid(r?.term_index)&&Array.isArray(r.form_indexes))
+        .slice(0,64).map(r=>({term_index:r.term_index,form_indexes:r.form_indexes.filter(valid).slice(0,64)}));
+    }
+    return result;
   }
   return {mark,point,report};
 }
@@ -2368,6 +2392,32 @@ async function oracleV03ProcedureSmoke(){
       ctx.validation_error.code==="research_nonessential_link"&&ctx.previous_validation_errors[0].code==="research_term_form"&&
       JSON.stringify(ctx.previous_research)===JSON.stringify(second)&&result.diagnostics.research_repairs.length===2&&
       result.diagnostics.research_repairs[1].status==="validated";
+  });
+  await test("research_term_repair_all_invalid_forms",async()=>{
+    const bad=invalidTerm();
+    bad.terminology[0].attested_forms.push("Екологічний каркас","Інша відсутня форма");
+    bad.terminology.push({...bad.terminology[0],attested_forms:["Не засвідчено"]});
+    const fixed=invalidTerm();fixed.terminology[0].attested_forms=["Екологічний каркас"];
+    const {result,bodies}=await traceRunForPair([bad,fixed,synthesisFixture()]);
+    const f=JSON.parse(bodies[1].input[0].content).validation_error.term_form_failures;
+    return result.ok&&bodies.length===3&&f.length===2&&f[0].term_index===0&&f[0].form_indexes.join()==="0,2"&&
+      f[1].term_index===1&&f[1].form_indexes.join()==="0"&&!JSON.stringify(f).includes("відсутня");
+  });
+  await test("research_second_term_location_repair",async()=>{
+    const first=invalidTerm(),second=invalidTerm(),fixed=invalidTerm();
+    fixed.terminology[0].attested_forms=["Екологічний каркас"];
+    second.terminology.unshift({...fixed.terminology[0]});
+    const {result,bodies}=await traceRunForPair([first,second,fixed,synthesisFixture()]);
+    return result.ok&&bodies.length===4&&result.diagnostics.research_repairs[0].path==="terminology[0]"&&
+      result.diagnostics.research_repairs[1].path==="terminology[1]"&&bodies[2].tool_choice==="none";
+  });
+  await test("research_second_term_location_remains_invalid",async()=>{
+    const first=invalidTerm(),second=invalidTerm(),fixed=invalidTerm();
+    fixed.terminology[0].attested_forms=["Екологічний каркас"];
+    second.terminology.unshift({...fixed.terminology[0]});
+    const {result,bodies}=await traceRunForPair([first,second,second]);
+    return !result.ok&&bodies.length===3&&result.error==="research_term_form"&&
+      result.diagnostics.failure.term_form_failures[0].term_index===1;
   });
   await test("research_distinct_repair_limit",async()=>{
     const {result,bodies}=await traceRunForPair([invalidTerm(),nonessentialLink(),missingTransition()]);
