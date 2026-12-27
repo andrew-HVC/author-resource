@@ -1,0 +1,84 @@
+name: Oracle experimental thematic checks
+
+on:
+  push:
+    branches: [oracle-strategic-0.1]
+    paths:
+      - .github/workflows/oracle-experimental-thematic.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: oracle-api-experimental
+  cancel-in-progress: false
+
+jobs:
+  thematic:
+    if: github.ref == 'refs/heads/oracle-strategic-0.1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: oracle-experimental
+    steps:
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - name: Preflight and three bounded thematic queries
+        env:
+          ORACLE_TEST_TOKEN: ${{ secrets.ORACLE_TEST_TOKEN }}
+        run: |
+          node --input-type=module <<'NODE'
+          const token=process.env.ORACLE_TEST_TOKEN;
+          if(!token){console.log("Authorization missing; no queries sent.");process.exit(1)}
+          const endpoint="https://oracle-api-experimental.andrewdonenko.workers.dev/test/procedures-v03";
+          const request=async body=>{
+            const r=await fetch(endpoint,{method:"POST",redirect:"error",cache:"no-store",
+              headers:{Authorization:"Bearer "+token,"Content-Type":"application/json"},
+              body:JSON.stringify(body),signal:AbortSignal.timeout(180000)});
+            if(!r.ok)throw Error("http");
+            return r.json();
+          };
+          const count=x=>Number.isSafeInteger(x)&&x>=0?x:null;
+          const code=x=>typeof x==="string"&&/^(?:research|synthesis|assessment|reference|invalid|config|model|openai)_[a-z0-9_]{1,80}$/.test(x)?x:"unclassified";
+          const path=x=>typeof x==="string"&&/^(?:terminology|aspects|claims|relations|gaps|research|assumptions|searches)(?:\[\d+\]|\.[a-z_]+)*$/.test(x)?x:null;
+          const ids=x=>(Array.isArray(x)?x:[]).map(r=>r?.id).filter(v=>typeof v==="string"&&/^(?:МС|АТ|СМ|АМ|РМС|ТП|ГР|GR)-\d{2,3}$/.test(v)).slice(0,16);
+          const tests=[
+            ["energy_infrastructure","Як у Моделі середовища взаємопов’язані енергетична архітектура території, інфраструктурний поліфункціональний комплекс та лінійний інфраструктурний каркас? У якій послідовності вони проектуються?"],
+            ["agro_typology","Що таке агрозона та стаціонарне мультикультурне поле у Моделі середовища? Чим відрізняється агрозона від зони агронавантаження?"],
+            ["economic_mechanism","Що таке гарантовані майбутні потреби у Моделі середовища? Як вони визначаються, агрегуються та впливають на формування інвестиційного середовища і розвиток фрактальної економіки?"]
+          ];
+          try{
+            const suite=await request({mode:"all"});
+            const cfg=await request({mode:"config-live"});
+            if(suite.ok!==true||suite.total!==388||suite.passed!==388||cfg.ok!==true||
+              cfg.configuration?.release!=="v03-corpus-20261223-r05"||
+              cfg.inventory?.expected!==106||cfg.inventory?.actual!==106||cfg.inventory?.store_status!=="completed"||
+              cfg.inventory?.missing?.length!==0||cfg.inventory?.extra?.length!==0||cfg.inventory?.not_completed?.length!==0){
+              console.log("Preflight mismatch; no paid queries sent.");process.exit(1);
+            }
+            console.log(JSON.stringify({check:"preflight",tests:suite.total,files:cfg.inventory.actual}));
+            let passed=0;
+            for(const [id,question] of tests){
+              try{
+                const started=Date.now();
+                const live=await request({mode:"live",question,history:[]});
+                const d=live.diagnostics||{},f=d.failure||{};
+                const ok=live.ok===true&&typeof live.answer==="string"&&live.answer.trim().length>0;
+                if(ok)passed++;
+                const calls=Array.isArray(d.calls)?d.calls:[];
+                console.log(JSON.stringify({test:id,ok,error:ok?null:code(live.error),
+                  failure:ok?null:{code:code(f.code),path:path(f.path)},
+                  understanding:ok&&["sufficient","limited"].includes(live.understanding)?live.understanding:null,
+                  source_ids:ok?ids(live.sources):[],model_calls:count(d.timing?.model_calls),
+                  duration_ms:count(d.duration_ms),transport_ms:Date.now()-started,
+                  input_tokens:calls.reduce((n,c)=>n+(count(c.usage?.input_tokens)||0),0),
+                  output_tokens:calls.reduce((n,c)=>n+(count(c.usage?.output_tokens)||0),0),
+                  research_repairs:(Array.isArray(d.research_repairs)?d.research_repairs:[]).slice(0,2).map(r=>({code:code(r.code),path:path(r.path),validated:r.status==="validated"})),
+                  synthesis_repair:d.synthesis_repair?{code:code(d.synthesis_repair.code),path:path(d.synthesis_repair.path),validated:d.synthesis_repair.status==="validated"}:null}));
+              }catch{console.log(JSON.stringify({test:id,ok:false,error:"transport_or_response_error"}))}
+            }
+            console.log(JSON.stringify({check:"summary",passed,total:tests.length}));
+            if(passed!==tests.length)process.exit(1);
+          }catch{console.log("Preflight transport error; queries stopped.");process.exit(1)}
+          NODE
