@@ -415,6 +415,7 @@ function oracleV03CheckTermForms(term,index){
 const ORACLE_V03_COMPLETENESS_RULES=[
   "Розклади запит на змістові частини. Для кожної назви предмет у part і вкажи визначальні положення в claim_ids. Для визначення, порівняння або прямої відповіді використовуй direct. Не вигадуй причинності для заповнення схеми.",
   "Якщо запитано механізм, простеж походження явища, необхідні проміжні ланки і результат. Окремо перевір дію за чинних умов і наслідки їх зміни. Для cause, dependency та sequence перелічуй ID у напрямку від причини, визначальної підстави або попереднього етапу до результату. Для кожної сусідньої пари у relations того самого виду вкажи хоча б одну визначальну підставу переходу. basis_id вказує на положення, яке обґрунтовує саме цей перехід.",
+  "Усі claim_ids в aspects (включно з direct) та визначальна basis_id кожного переходу повинні мати omission з множини unanswered, distortion, broken_link, lost_qualification. less_clarity і less_depth залишай поза визначальними шляхами. Не змінюй omission формально: перевір реальний наслідок вилучення. Для прямої відповіді не вигадуй перехід.",
   "condition позначає окрему умову. Вона не замінює визначальної залежності. Послідовність сама по собі не доводить причинності. Для різних видів зв’язку та розгалужень подай окремі шляхи зі спільними вузлами. Не замикай обґрунтування саме на себе.",
   "Зістав кожну частину з прочитаними фрагментами. Перевір, чи не пропущено визначальної характеристики, функції або обмеження. Відсутню ланку спробуй уточнити адресним читанням. Залишені прогалини познач у gap_ids за id з gaps. Розірваний шлях поділи на підтверджені відрізки, вкажи спільну прогалину, не домислюй перехід."
 ].join("\n");
@@ -432,8 +433,11 @@ function oracleV03CheckCompleteness({aspects,relations,gaps},byId,refs,point){
     if(!edges.has(key))edges.set(key,new Set());
     if(byId.get(r.basis_id).significance==="essential")edges.get(key).add(r.basis_id);
   }
-  function cover(id){
-    if(byId.get(id).significance!=="essential")throw Error("research_nonessential_link");
+  function cover(id,index,aspect){
+    if(byId.get(id).significance!=="essential"){
+      point?.("aspects["+index+"]",{...aspect,claim_id:id});
+      throw Error("research_nonessential_link");
+    }
     covered.add(id);
   }
   for(const [index,aspect] of aspects.entries()){
@@ -448,13 +452,17 @@ function oracleV03CheckCompleteness({aspects,relations,gaps},byId,refs,point){
     if(!gap_ids.length&&path.length<(direct?1:2))throw Error("research_incomplete_aspect");
     // A feedback loop may revisit a claim. Direct lists must be unique.
     refs(direct?path:[...new Set(path)],0);
-    for(const id of path)cover(id);
+    for(const id of path)cover(id,index,aspect);
     if(direct)continue;
     for(let i=1;i<path.length;i++){
       point?.("aspects["+index+"].transition",{from:path[i-1],to:path[i]});
       const bases=edges.get(kind+":"+path[i-1]+":"+path[i]);
       if(!bases)throw Error("research_missing_transition");
-      if(!bases.size)throw Error("research_nonessential_link");
+      if(!bases.size){
+        const basis_ids=relations.filter(r=>r.kind===kind&&r.from===path[i-1]&&r.to===path[i]).map(r=>r.basis_id);
+        point?.("aspects["+index+"].transition",{from:path[i-1],to:path[i],claim_ids:basis_ids});
+        throw Error("research_nonessential_link");
+      }
       for(const id of bases)covered.add(id);
     }
   }
@@ -1757,24 +1765,31 @@ async function oracleV03ResearchAndAnswer(input,session,model,extra,progress,fau
     const candidate=oracleV03DeriveSignificance(value,fault.point);
     return oracleV03ValidateResearch(candidate,knowledge,input,fault.point);
   };
-  let candidate;
-  try{candidate=validate(raw)}
-  catch(e){
-    // One bounded correction of research only; the full validator remains the gate.
-    if(!["research_term_form","research_missing_transition"].includes(e?.message))throw e;
-    const {code,path,detail}=fault.report(e,[]);
-    const failure={code,path,detail};
-    if(trace)extra.research_repair={...failure,status:"attempted"};
-    fault.mark("research_repair_model");
-    const corrected=await model("research",ORACLE_V03_RESEARCH_TASK+"\n"+
-      "Одноразове коригування: previous_research — неперевірений результат, а validation_error — локалізація невідповідності. "+
-      "Поверни весь виправлений research за тією самою схемою. Для терміна звір точну словоформу з указаними блоками; якщо її не засвідчено, чесно познач статус і прогалину за потреби. "+
-      "Для переходу перевір тип, напрямок, суміжні ID і визначальну підставу за джерелами; не вигадуй зв’язок, а за відсутності знань познач прогалину. "+
-      "Не вилучай необхідні положення і не знижуй їх значущість лише для проходження контролю. Не змінюй предмет запиту. Не формуй відповідь.",
-      {...context("research"),previous_research:raw,validation_error:failure},ORACLE_V03_RESEARCH_OUTPUT_SCHEMA,session,{allowRetrieval:false});
-    candidate=validate(corrected);
-    if(trace)extra.research_repair.status="validated";
+  // Two bounded, distinct corrections at most; every candidate passes the same full gate.
+  const repairable=new Set(["research_term_form","research_missing_transition","research_nonessential_link"]);
+  const attempted=new Set(),repairs=[];
+  let candidate,working=raw;
+  for(;;){
+    try{candidate=validate(working);break}
+    catch(e){
+      if(!repairable.has(e?.message)||attempted.has(e.message)||attempted.size>=2)throw e;
+      const {code,path,detail}=fault.report(e,[]);
+      const failure={code,path,detail};
+      attempted.add(code);
+      const repair={...failure,status:"attempted"};
+      repairs.push(repair);
+      if(trace){extra.research_repair=repair;extra.research_repairs=repairs;}
+      fault.mark("research_repair_model");
+      working=await model("research",ORACLE_V03_RESEARCH_TASK+"\n"+
+        "Контрольоване коригування: previous_research — неперевірений результат, validation_error — точне місце відмови. "+
+        "Поверни весь виправлений research за тією самою схемою. Перевір усі словоформи за указаними блоками, за відсутності засвідчення чесно познач статус і прогалину за потреби. "+
+        "Перевір усі aspects: кожен ID вузла та визначальна basis_id переходу мають бути essential за реальним наслідком вилучення. Для research_nonessential_link звір необхідність саме зазначеного claim_id або підстав переходу; пояснювальні й суміжні положення збережи поза визначальним шляхом, якщо вони справді не є необхідними. Не підвищуй і не знижуй omission формально. "+
+        "Для переходу перевір тип, напрямок, суміжні ID і визначальну підставу за джерелами; не вигадуй зв’язок, а за відсутності знань познач прогалину. Перевір усі essential на повне охоплення. "+
+        "Не вилучай необхідні положення лише для проходження контролю. Не змінюй предмет запиту. Не формуй відповідь.",
+        {...context("research"),previous_research:working,validation_error:failure,previous_validation_errors:repairs.slice(0,-1).map(({code,path,detail})=>({code,path,detail}))},ORACLE_V03_RESEARCH_OUTPUT_SCHEMA,session,{allowRetrieval:false});
+    }
   }
+  if(repairs.length)repairs[repairs.length-1].status="validated";
   const research=oracleV03PremiseContext(candidate,input,knowledge);
   fault?.mark("research_review");
   // Reuse K-05 omission cues over statements and explicitly identified terms.
@@ -2327,6 +2342,54 @@ async function oracleV03ProcedureSmoke(){
       return !result.ok&&result.error===code&&bodies.length===2&&
         result.diagnostics.failure.code===code&&result.diagnostics.research_repair.status==="attempted";
     });
+  const nonessentialLink=()=>{
+    const r=researchFixture();
+    r.claims.push({...r.claims[0],id:"C2",omission:"less_clarity"});
+    r.aspects[0].claim_ids.push("C2");
+    return r;
+  };
+  const fixedNonessential=()=>{
+    const r=nonessentialLink();
+    r.aspects[0].claim_ids=["C1"];
+    return r;
+  };
+  await test("research_nonessential_link_repair",async()=>{
+    const {result,bodies}=await traceRunForPair([nonessentialLink(),fixedNonessential(),synthesisFixture()]);
+    const ctx=JSON.parse(bodies[1].input[0].content);
+    return result.ok&&bodies.length===3&&ctx.validation_error.code==="research_nonessential_link"&&
+      ctx.validation_error.detail.claim_id==="C2"&&result.diagnostics.research_repair.status==="validated"&&
+      JSON.parse(bodies[2].input[0].content).research.claims[1].significance==="explanatory";
+  });
+  await test("research_term_then_nonessential_link_repair",async()=>{
+    const second=nonessentialLink(),fixed=fixedNonessential();
+    const {result,bodies}=await traceRunForPair([invalidTerm(),second,fixed,synthesisFixture()]);
+    const ctx=JSON.parse(bodies[2].input[0].content);
+    return result.ok&&bodies.length===4&&bodies[2].tool_choice==="none"&&
+      ctx.validation_error.code==="research_nonessential_link"&&ctx.previous_validation_errors[0].code==="research_term_form"&&
+      JSON.stringify(ctx.previous_research)===JSON.stringify(second)&&result.diagnostics.research_repairs.length===2&&
+      result.diagnostics.research_repairs[1].status==="validated";
+  });
+  await test("research_distinct_repair_limit",async()=>{
+    const {result,bodies}=await traceRunForPair([invalidTerm(),nonessentialLink(),missingTransition()]);
+    return !result.ok&&result.error==="research_missing_transition"&&bodies.length===3&&
+      result.diagnostics.research_repairs.length===2;
+  });
+  await test("research_repeated_nonessential_link_stops",async()=>{
+    const bad=nonessentialLink(),{result,bodies}=await traceRunForPair([bad,bad]);
+    return !result.ok&&result.error==="research_nonessential_link"&&bodies.length===2;
+  });
+  await test("research_nonessential_transition_basis_location",()=>{
+    const r=missingTransition();
+    r.claims.push({...r.claims[0],id:"C3",omission:"less_clarity"});
+    r.relations=[{kind:"dependency",from:"C1",to:"C2",basis_id:"C3"}];
+    const fault=oracleV03FailureLocation();
+    try{oracleV03ValidateResearch(oracleV03DeriveSignificance(r),knowledge,{},fault.point);return false}
+    catch(e){
+      const f=fault.report(e,[]);
+      return f.code==="research_nonessential_link"&&f.path==="aspects[0].transition"&&
+        f.detail.from==="C1"&&f.detail.to==="C2"&&f.detail.claim_ids[0]==="C3";
+    }
+  });
   await test("research_repair_full_validation_unchanged",async()=>{
     const bad=invalidTerm(),fixed=researchFixture();fixed.claims[0].evidence_ids=["F99-1"];
     const {result,bodies}=await traceRunForPair([bad,fixed]);
