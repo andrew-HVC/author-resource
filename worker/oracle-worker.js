@@ -1508,7 +1508,7 @@ function oracleV03MakeModel(env,calls,fetcher=fetch,config=oracleV03FixtureConfi
       let data;
       try{
         const payload={model:env.ORACLE_V03_MODEL||"gpt-6-luna",instructions:instructions+(session&&!allowTools?(options.allowRetrieval===false?"\nКоригування лише за вже отриманими знаннями; додаткові звернення заборонені.":"\nТехнічний ліміт звернень цієї процедури вичерпано. Заверши її за фактично отриманими знаннями; прямо познач, які потрібні знання не отримано."):""),
-          input:session?conversation:JSON.stringify(input),reasoning:{effort:"medium"},text:{format:{type:"json_schema",name:"oracle_v03_"+phase,strict:true,schema}},max_output_tokens:8000,store:false,truncation:"disabled",
+          input:session?conversation:JSON.stringify(input),reasoning:{effort:"medium"},text:{format:{type:"json_schema",name:"oracle_v03_"+phase,strict:true,schema}},max_output_tokens:phase==="synthesis"&&options.maxOutputTokens===12000?12000:8000,store:false,truncation:"disabled",
           ...(session?{include:["reasoning.encrypted_content"],tools:ORACLE_V03_RETRIEVAL_TOOLS,tool_choice:allowTools?"auto":"none",parallel_tool_calls:false}:{})};
         if(session?.trace){
           const view=round===0?input.knowledge:JSON.parse(conversation.at(-1).output);
@@ -1518,7 +1518,11 @@ function oracleV03MakeModel(env,calls,fetcher=fetch,config=oracleV03FixtureConfi
         row.http_status=response.status;data=await response.json();
         if(!response.ok){row.status="http_error";row.error_code=typeof data?.error?.code==="string"?data.error.code:null;row.error_param=typeof data?.error?.param==="string"?data.error.param.slice(0,120):null;if(["context_length_exceeded","context_window_exceeded","input_too_long"].includes(row.error_code)||(/context (?:length|window)|maximum context length/i.test(String(data?.error?.message||""))&&response.status===400))throw Error("dialogue_context_capacity");throw Error(phase+"_http_"+response.status)}
         row.status=data.status||"unknown";row.usage={input_tokens:data.usage?.input_tokens??null,output_tokens:data.usage?.output_tokens??null};
-        if(data.status!=="completed")throw Error(phase+"_incomplete");
+        if(data.status!=="completed"){
+          const reason=data.incomplete_details?.reason;
+          row.incomplete_reason=["max_output_tokens","content_filter"].includes(reason)?reason:"unknown";
+          const e=Error(phase+"_incomplete");e.incomplete_reason=row.incomplete_reason;throw e;
+        }
       }finally{row.duration_ms=Date.now()-started}
       const output=Array.isArray(data.output)?data.output:[];
       const parts=output.filter(x=>x.type==="message"&&x.role==="assistant").flatMap(x=>x.content||[]);
@@ -1831,25 +1835,29 @@ async function oracleV03ResearchAndAnswer(input,session,model,extra,progress,fau
   }
   progress.phase("synthesis");
   fault?.mark("synthesis_model");
-  const output=await model("synthesis",ORACLE_V03_SYNTHESIS_TASK,
-    {...context("synthesis"),research,research_review},ORACLE_V03_SYNTHESIS_SCHEMA,session);
-  progress.phase("validation");
-  fault?.mark("synthesis_validation");
-  let checked;
-  try{checked=oracleV03ValidateSynthesis(output,research,knowledge,research_review,fault.point)}
+  let output,checked;
+  try{
+    output=await model("synthesis",ORACLE_V03_SYNTHESIS_TASK,
+      {...context("synthesis"),research,research_review},ORACLE_V03_SYNTHESIS_SCHEMA,session);
+    progress.phase("validation");
+    fault.mark("synthesis_validation");
+    checked=oracleV03ValidateSynthesis(output,research,knowledge,research_review,fault.point);
+  }
   catch(e){
-    if(!["synthesis_invalid_excerpt","synthesis_hidden_gap"].includes(e?.message))throw e;
+    const tokenLimit=e?.message==="synthesis_incomplete"&&e.incomplete_reason==="max_output_tokens";
+    if(!tokenLimit&&!["synthesis_invalid_excerpt","synthesis_hidden_gap"].includes(e?.message))throw e;
     const {code,path,detail,synthesis_excerpt_failures}=fault.report(e,[]);
-    const failure={code,path,detail,synthesis_excerpt_failures};
+    const failure={code,path,detail,...(tokenLimit?{incomplete_reason:"max_output_tokens"}:{synthesis_excerpt_failures})};
     if(trace)extra.synthesis_repair={...failure,status:"attempted"};
     progress.phase("synthesis");
     fault.mark("synthesis_repair_model");
-    const repaired=await model("synthesis",ORACLE_V03_SYNTHESIS_TASK+"\n"+
+    const repaired=await model("synthesis",ORACLE_V03_SYNTHESIS_TASK+"\n"+(tokenLimit?
+      "Попередню генерацію перервано через технічний ліміт вихідних токенів. Сформуй стислу завершену synthesis за всією схемою, не втрачаючи необхідних положень, їхніх доказів та обмежень. Не використовуй часткову відповідь.":
       "Одноразове коригування за вже перевіреним research: previous_synthesis — неперевірений результат. "+
       "validation_error.synthesis_excerpt_failures містить усі індекси claim_indexes та gap_indexes (від 1), яких не знайдено дослівно в result.answer. "+
       "Звір кожен statement і кожну прогалину з остаточним текстом. Якщо зміст уже є, скопіюй точний фрагмент разом із його внутрішньою розміткою та пунктуацією. Якщо істотне положення або обмеження відсутнє, віднови його за research і доказами у тексті; не приховуй прогалини, не замінюй положення іншим лише для збігу символів. "+
-      "Поверни всю synthesis за тією самою схемою; перевір усі coverage, evidence_ids, статуси тверджень, review_decisions і посилання. Не змінюй предмет запиту та не вилучай необхідних положень.",
-      {...context("synthesis"),research,research_review,previous_synthesis:output,validation_error:failure},ORACLE_V03_SYNTHESIS_SCHEMA,session,{allowRetrieval:false});
+      "Поверни всю synthesis за тією самою схемою; перевір усі coverage, evidence_ids, статуси тверджень, review_decisions і посилання. Не змінюй предмет запиту та не вилучай необхідних положень."),
+      {...context("synthesis"),research,research_review,...(tokenLimit?{}:{previous_synthesis:output}),validation_error:failure},ORACLE_V03_SYNTHESIS_SCHEMA,session,{allowRetrieval:false,...(tokenLimit?{maxOutputTokens:12000}:{})});
     progress.phase("validation");
     fault.mark("synthesis_validation");
     checked=oracleV03ValidateSynthesis(repaired,research,knowledge,research_review,fault.point);
@@ -2316,6 +2324,7 @@ async function oracleV03ProcedureSmoke(){
     const fetcher=async(url,init)=>{
       const step=steps[bodies.length];
       bodies.push(JSON.parse(init.body));
+      if(step?.mockIncomplete)return {ok:true,status:200,json:async()=>({status:"incomplete",incomplete_details:{reason:step.mockIncomplete},output:[],usage:{output_tokens:8000}})};
       const item=step?.type==="function_call"?step:
         {type:"message",role:"assistant",content:[{type:"output_text",text:JSON.stringify(step)}]};
       return {ok:true,status:200,json:async()=>({status:"completed",output:[item]})};
@@ -2470,6 +2479,21 @@ async function oracleV03ProcedureSmoke(){
       return f.code==="research_nonessential_link"&&f.path==="aspects[0].transition"&&
         f.detail.from==="C1"&&f.detail.to==="C2"&&f.detail.claim_ids[0]==="C3";
     }
+  });
+  await test("synthesis_token_limit_retried_once_with_bounded_budget",async()=>{
+    const {result,bodies}=await traceRunForPair([researchFixture(),{mockIncomplete:"max_output_tokens"},synthesisFixture()]);
+    return result.ok&&bodies.length===3&&bodies[1].max_output_tokens===8000&&bodies[2].max_output_tokens===12000&&
+      bodies[2].tool_choice==="none"&&result.diagnostics.calls[1].incomplete_reason==="max_output_tokens"&&
+      result.diagnostics.synthesis_repair.status==="validated";
+  });
+  await test("synthesis_incomplete_filter_not_retried",async()=>{
+    const {result,bodies}=await traceRunForPair([researchFixture(),{mockIncomplete:"content_filter"}]);
+    return !result.ok&&bodies.length===2&&result.error==="synthesis_incomplete"&&
+      result.diagnostics.calls[1].incomplete_reason==="content_filter";
+  });
+  await test("synthesis_token_limit_retry_exhausted",async()=>{
+    const {result,bodies}=await traceRunForPair([researchFixture(),{mockIncomplete:"max_output_tokens"},{mockIncomplete:"max_output_tokens"}]);
+    return !result.ok&&bodies.length===3&&result.error==="synthesis_incomplete"&&result.diagnostics.synthesis_repair.status==="attempted";
   });
   await test("synthesis_excerpt_repair_with_exact_locations",async()=>{
     const bad=synthesisFixture();
