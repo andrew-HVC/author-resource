@@ -22,7 +22,7 @@
         signal:controller.signal,cache:"no-store"
       });
       const data=await r.json();
-      if(!r.ok)throw Error(data?.error||("HTTP "+r.status));
+      if(!r.ok)throw Object.assign(Error(data?.error||("HTTP "+r.status)),{status:r.status});
       return data;
     }finally{clearTimeout(abort)}
   };
@@ -108,10 +108,88 @@
     state.challengeToken="";
     if(state.widget!==null&&window.turnstile)window.turnstile.reset(state.widget);
   }
+  // Only a preference flag goes into localStorage. The durable cookie is HttpOnly.
+  const rememberKey="oracle-remember-admin-v1";
+  const remembered=()=>{try{return localStorage.getItem(rememberKey)==="yes";}catch{return false;}};
+  async function persistent(action,token){
+    const response=await fetch("/oracle-session",{
+      method:"POST",credentials:"same-origin",redirect:"error",cache:"no-store",
+      headers:{"X-Oracle-Session":"1",...(token?{Authorization:"Bearer "+token}:{})},
+      body:action,signal:AbortSignal.timeout(10000),keepalive:action==="forget"
+    });
+    if(!response.ok)throw Object.assign(Error("Session unavailable"),{status:response.status});
+    const data=await response.json();
+    if(data.ok!==true)throw Error("Session unavailable");
+    return data;
+  }
+  function lastLogout(){try{return localStorage.getItem("oracle-signout-v1");}catch{return null;}}
+  function signalLogout(){try{localStorage.setItem("oracle-signout-v1",String(Date.now()));}catch{}}
+  function forgetDevice(){
+    if(remembered()){
+      localStorage.removeItem(rememberKey);
+      void persistent("forget").catch(()=>{});
+    }
+    $("access-remember").checked=false;
+  }
+  function clearMember(){
+    sessionStorage.removeItem(MEMBER_KEY);
+    sessionStorage.removeItem(EMAIL_KEY);
+    state.credential="";
+    state.role=null;
+    $("access-signed-in").hidden=true;
+    $("access-signin-fields").hidden=false;
+    announceSessionChange();
+  }
+  async function changeRemember(){
+    const box=$("access-remember");
+    if(!box.checked){forgetDevice();status("Автоматичний вхід вимкнено.");return;}
+    const token=state.credential;
+    if(!token||state.role!=="admin"){box.checked=false;return;}
+    box.disabled=true;
+    try{
+      await persistent("save",token);
+      if(state.credential!==token||!box.checked)return;
+      const saved=await persistent("restore");
+      if(saved.token!==token)throw Error("Cookie unavailable");
+      if(state.credential!==token||!box.checked)return;
+      localStorage.setItem(rememberKey,"yes");
+      status("Вхід збережено на цьому пристрої до завершення поточної сесії.");
+    }catch{
+      void persistent("forget").catch(()=>{});
+      box.checked=false;
+      status("Не вдалося зберегти вхід. Поточна вкладка залишається активною.","error");
+    }finally{box.disabled=false;}
+  }
+  async function restoreMember(){
+    let token=sessionStorage.getItem(MEMBER_KEY);
+    if(!token&&!remembered())return false;
+    try{
+      if(!token){
+        const saved=await persistent("restore");
+        if(!remembered()||!saved.token)return false;
+        token=saved.token;
+      }
+      await memberStatus(token);
+      announceSessionChange();
+      return true;
+    }catch(error){
+      if(error.status!==401&&error.status!==403)throw error;
+      clearMember();
+      if(!token)forgetDevice();
+      else if(remembered())return restoreMember();
+      return false;
+    }
+  }
   async function memberStatus(credential){
+    const signout=lastLogout();
     const data=await api("/access/me",undefined,credential);
+    if(signout!==lastLogout())throw Error("Session changed");
     if(data.kind!=="member")throw Error("Invalid login session");
+    sessionStorage.setItem(MEMBER_KEY,credential);
+    sessionStorage.setItem(EMAIL_KEY,data.email||"");
     showMode("member",credential);
+    $("access-remember-row").hidden=data.role!=="admin";
+    $("access-remember").checked=data.role==="admin"&&remembered();
     state.role=data.role==="admin"?"admin":"member";
     limit(data.remaining);
     status(state.role==="admin"
@@ -123,11 +201,7 @@
     if(active)active.hidden=false;
   }
   async function resume(){
-    const member=sessionStorage.getItem(MEMBER_KEY);
-    if(member){
-      try{await memberStatus(member);return true;}
-      catch{sessionStorage.removeItem(MEMBER_KEY);}
-    }
+    if(await restoreMember())return true;
     const guest=localStorage.getItem(GUEST_KEY);
     if(guest){
       try{
@@ -209,8 +283,7 @@
               const data=await api("/access/google",
                 {credential:response.credential});
               if(!data.token)throw Error("No member session returned");
-              sessionStorage.setItem(MEMBER_KEY,data.token);
-              sessionStorage.setItem(EMAIL_KEY,data.email||"");
+              forgetDevice();
               await memberStatus(data.token);
               announceSessionChange();
             }catch(error){
@@ -258,8 +331,7 @@
     status("Перевіряємо код…");
     try{
       const data=await api("/access/email/verify",{email,code});
-      sessionStorage.setItem(MEMBER_KEY,data.token);
-      sessionStorage.setItem(EMAIL_KEY,email);
+      forgetDevice();
       await memberStatus(data.token);
       announceSessionChange();
       $("access-code").value="";
@@ -326,13 +398,10 @@
       limit(null);
       if(mode==="guest"||mode==="member")prepareTurnstile();
       if(mode==="member"){
-        const saved=sessionStorage.getItem(MEMBER_KEY);
-        if(saved)memberStatus(saved).catch(()=>{sessionStorage.removeItem(MEMBER_KEY);});
-        else{
-          $("access-signin-fields").hidden=false;
-          $("access-signed-in").hidden=true;
-          status("Увійдіть через Google або email.");
-        }
+        $("access-signin-fields").hidden=false;
+        $("access-signed-in").hidden=true;
+        status("Увійдіть через Google або email.");
+        restoreMember().catch(()=>status("Не вдалося перевірити збережений вхід.","error"));
       }
       if(mode==="guest"){
         const saved=localStorage.getItem(GUEST_KEY);
@@ -358,23 +427,29 @@
     });
     $("access-start-email")?.addEventListener("click",startEmail);
     $("access-verify-email")?.addEventListener("click",verifyEmail);
+    $("access-remember").addEventListener("change",changeRemember);
+    window.addEventListener("storage",event=>{
+      if(event.key===rememberKey&&!event.newValue)$("access-remember").checked=false;
+      if(event.key==="oracle-signout-v1"&&sessionStorage.getItem(MEMBER_KEY)){
+        showMode("member");
+        clearMember();limit(null);status("Ви вийшли з облікового запису.");
+      }
+    });
     $("access-logout")?.addEventListener("click",async()=>{
       const current=state.credential;
-      try{await api("/access/logout",{},current);}catch{}
-      sessionStorage.removeItem(MEMBER_KEY);sessionStorage.removeItem(EMAIL_KEY);
-      announceSessionChange();
-      state.credential="";
-      showMode("member");$("access-signin-fields").hidden=false;
-      $("access-signed-in").hidden=true;
+      forgetDevice();
+      clearMember();
+      signalLogout();
       limit(null);status("Ви вийшли з облікового запису.");
+      try{await api("/access/logout",{},current);}catch{}
     });
     $("access-delete")?.addEventListener("click",async()=>{
       if(!confirm("Видалити обліковий запис і пов'язані з ним записи діалогів?"))return;
       try{
         await api("/access/privacy/delete",{},state.credential);
-        sessionStorage.removeItem(MEMBER_KEY);
-        sessionStorage.removeItem(EMAIL_KEY);
-        announceSessionChange();
+        forgetDevice();
+        clearMember();
+        signalLogout();
         location.reload();
       }catch(e){status("Видалення не виконано: "+e.message,"error");}
     });
@@ -407,7 +482,7 @@
         state.credential="";
         limit(null);
         if(state.mode==="member"){
-          sessionStorage.removeItem(MEMBER_KEY);sessionStorage.removeItem(EMAIL_KEY);
+          clearMember();
           $("access-signin-fields").hidden=false;$("access-signed-in").hidden=true;
         }
         status("Сесія не підтверджена. Повторно відкрийте гостьову сесію або увійдіть.","error");

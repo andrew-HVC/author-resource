@@ -283,6 +283,14 @@ document.addEventListener("DOMContentLoaded",()=>{
   $("chat-thread-analysis-consent").addEventListener("change",changeAnalysisConsent);
   $("chat-logout").addEventListener("click",async()=>{
     const token=state.token;
+    try{
+      if(localStorage.getItem("oracle-remember-admin-v1")){
+        localStorage.removeItem("oracle-remember-admin-v1");
+        void fetch("/oracle-session",{method:"POST",headers:{"X-Oracle-Session":"1"},
+          body:"forget",keepalive:true,redirect:"error"}).catch(()=>{});
+      }
+      localStorage.setItem("oracle-signout-v1",String(Date.now()));
+    }catch{}
     try{if(token)await req("/access/logout",{method:"POST",auth:true,body:{}})}catch{}
     state.token="";state.threadId=null;state.threads=[];
     storeRemove(MEMBER_KEY);storeRemove(EMAIL_KEY);
