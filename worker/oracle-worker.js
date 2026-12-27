@@ -1230,7 +1230,7 @@ function oracleV03CreateRetrieval(env,fetcher=fetch,config){
       }catch{failed.push(list[0].volume)}
     }
     const rows=oracleV03ConceptRows(entries,config.catalog);
-    const value={rows,failed,...oracleV03CompileConcepts(rows)};
+    const value={rows,failed,...oracleV03CompileConcepts(rows),links:null};
     // Keep optional navigation metadata isolated from the knowledge path.
     try{value.links=oracleV03LinkIndex(entries,config.catalog,rows)}
     catch{value.links=null}
@@ -1914,6 +1914,7 @@ function oracleV03CompileTitles(catalog){
 function oracleV03AtlasTitles(question,catalog,compiled=null){
   const {index,max}=compiled??oracleV03CompileTitles(catalog);
   const q=oracleV03TermKey(question),tokens=[...q.matchAll(/[\p{L}\p{M}\p{N}_]+(?:['-][\p{L}\p{M}\p{N}_]+)*/gu)];
+  /** @type {Array<{start:number, end:number, text:string, ids:string[], status:string, read?:string}>} */
   const hits=[];
   let covered=0;
   for(let i=0;i<tokens.length;i++){
@@ -2286,9 +2287,7 @@ function oracleV03ReferenceIds(knowledge){
   return [...new Set([...knowledge.materials.map(x=>x.id),...knowledge.excerpts.map(x=>x.id)].filter(id=>typeof id==="string"&&knowledge.catalog.has(id)))];
 }
 function oracleV03ReferenceError(code,reason,collection,index,id){
-  const e=Error(code);
-  e.reference_detail={reason,collection,index,id:typeof id==="string"&&/^(?:РМС-\d{2}|МС-\d{3}|АТ-\d{3}|СМ-\d{3}|АМ-\d{3})$/u.test(id)?id:null};
-  return e;
+  return Object.assign(Error(code),{reference_detail:{reason,collection,index,id:typeof id==="string"&&/^(?:РМС-\d{2}|МС-\d{3}|АТ-\d{3}|СМ-\d{3}|АМ-\d{3})$/u.test(id)?id:null}});
 }
 const ORACLE_V03_ASSESSMENT_RULES=[
   "Перед формуванням відповіді оціни достатність знань саме для запитаного пояснення або порівняння. Перевір передумови, проміжні зв’язки, умови застосування та можливі суперечності. Глибину визначай за запитом. Якщо знань достатньо, заверши без додаткових викликів. За істотної прогалини самостійно добери матеріали через read_material, read_materials або search_corpus, поки це доречно й доступно.",
@@ -2457,7 +2456,9 @@ const ORACLE_V03_RETRIEVAL_TOOLS=[
 ];
 function oracleV03MakeModel(env,calls,fetcher=fetch,config){
   return async(phase,task,input,schema,session=null)=>{
-    let conversation=[{role:"user",content:JSON.stringify(input)}];
+    let lastToolOutput="";
+    /** @type {Array<{role:string,content:string}|{type:string,call_id:string,output:string}|{type:string,[key:string]:unknown}>} */
+    const conversation=[{role:"user",content:JSON.stringify(input)}];
     const rules=phase==="research"?ORACLE_V03_RESEARCH_RULES:
       phase==="synthesis"?ORACLE_V03_SYNTHESIS_RULES:ORACLE_V03_COMMON_PROCEDURE_RULES;
     const instructions=config.methodology+"\n"+rules+"\n"+task;
@@ -2470,7 +2471,7 @@ function oracleV03MakeModel(env,calls,fetcher=fetch,config){
           input:session?conversation:JSON.stringify(input),reasoning:{effort:"medium"},text:{format:{type:"json_schema",name:"oracle_v03_"+phase,strict:true,schema}},max_output_tokens:8000,store:false,truncation:"disabled",
           ...(session?{include:["reasoning.encrypted_content"],tools:ORACLE_V03_RETRIEVAL_TOOLS,tool_choice:allowTools?"auto":"none",parallel_tool_calls:false}:{})};
         if(session?.trace){
-          const view=round===0?input.knowledge:JSON.parse(conversation.at(-1).output);
+          const view=round===0?input.knowledge:JSON.parse(lastToolOutput);
           oracleV03TraceInput(session.trace,row,view,round===0?input.allowed_reference_ids:view.allowed_reference_ids);
         }
         const response=await fetcher("https://api.openai.com/v1/responses",{method:"POST",headers:{Authorization:"Bearer "+env.OPENAI_API_KEY,"Content-Type":"application/json"},body:JSON.stringify(payload)});
@@ -2503,7 +2504,8 @@ function oracleV03MakeModel(env,calls,fetcher=fetch,config){
       if(result.ok&&session.navigation)Object.assign(result,session.navigation(phase,false));
       row.retrieval={operation:req.name,duration_ms:Date.now()-retrievalStarted,status:result.status??(result.ok?"completed":result.code),id:req.name==="read_material"&&config.catalog.has(args?.id)?args.id:null};
       // Preserve all response items (including encrypted reasoning) for stateless continuation.
-      conversation.push(...output,{type:"function_call_output",call_id:req.call_id,output:JSON.stringify(result)});
+      lastToolOutput=JSON.stringify(result);
+      conversation.push(...output,{type:"function_call_output",call_id:req.call_id,output:lastToolOutput});
     }
     throw Error("procedure_continuation_exhausted");
   };
@@ -2912,7 +2914,7 @@ async function oracleV03LoadConfig(env){
     const bytes=new Uint8Array(await obj.arrayBuffer());
     if(bytes.byteLength>limit)throw Error("config_object_too_large");
     if(expected&&await oracleV03GitBlobSha(bytes)!==expected)throw Error("config_hash_mismatch");
-    return new TextDecoder("utf-8",{fatal:true}).decode(bytes);
+    return new TextDecoder("utf-8",{fatal:true,ignoreBOM:false}).decode(bytes);
   };
   let raw;
   try{raw=JSON.parse(await read("active.json",65536));}catch(e){if(String(e.message).startsWith("config_"))throw e;throw Error("config_invalid_manifest");}
