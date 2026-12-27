@@ -4,12 +4,13 @@
 (()=>{
   "use strict";
   const page=(location.pathname.split("/").pop()||"").replace(/\.html$/,"");
-  if(!["model","feniks","demo","schemes"].includes(page))return;
+  if(!["model","feniks","demo","schemes","oracle"].includes(page))return;
+  const gallery=page==="schemes"||page==="oracle";
   const asset=/^assets\/media\/[a-zA-Z0-9_\-/]+\.(?:avif|webp|png|jpe?g|gif|svg|mp4|webm)$/i;
   const sectionName=/^[a-z][a-z0-9-]{0,49}$/;
   const label=(value,max=300)=>typeof value==="string"?value.trim().slice(0,max):"";
   const valid=(item)=>{
-    if(!item||typeof item!=="object"||(page!=="schemes"&&item.page!==page)||
+    if(!item||typeof item!=="object"||(!gallery&&item.page!==page)||
        !sectionName.test(String(item.section||""))||
        !asset.test(String(item.src||""))||String(item.src).includes(".."))return false;
     if(!label(item.title,100)||!label(item.caption,600)||!label(item.alt,300))return false;
@@ -17,7 +18,7 @@
     if(item.type==="video"&&!/\.(mp4|webm)$/i.test(item.src))return false;
     if(item.type==="image"&&/\.(mp4|webm)$/i.test(item.src))return false;
     if(item.id!==undefined&&!/^GR-[0-9]{3,5}$/.test(String(item.id)))return false;
-    return page==="schemes" ? item.type==="image" : Boolean(document.getElementById(item.section));
+    return gallery ? item.type==="image" : Boolean(document.getElementById(item.section));
   };
   const element=(tag,cls,text)=>{
     const el=document.createElement(tag);
@@ -157,7 +158,7 @@
       button.setAttribute("aria-label","Збільшити: "+label(item.title,100));
       const image=document.createElement("img");
       // Reserve the drawing’s space before resolving a gallery fragment or reading focus.
-      if(page==="schemes"&&Number.isInteger(item.width)&&Number.isInteger(item.height)&&item.width>0&&item.height>0){
+      if(gallery&&Number.isInteger(item.width)&&Number.isInteger(item.height)&&item.width>0&&item.height>0){
         image.width=item.width;
         image.height=item.height;
       }
@@ -186,7 +187,7 @@
     if(status)meta.append(element("small","visual-status",status));
     const attribution=label(item.credit,150);
     if(attribution)meta.append(element("small","visual-credit",attribution));
-    if(item.id){
+    if(item.id&&page!=="oracle"){
       const discuss=element("a","visual-discuss","Обговорити з Оракулом ↗");
       discuss.href="oracle.html?source="+item.page+"&focus="+encodeURIComponent("graphic:"+item.id);
       discuss.target="_blank";discuss.rel="noopener noreferrer";
@@ -205,7 +206,7 @@
     if(catalog?.version!==1||!Array.isArray(catalog.items))return;
     const sections=new Map(catalog.items.filter(x=>x?.type==="text").map(x=>[x.id,x]));
     for(const item of linked){
-      const caption=grid.querySelector("#"+item.id+" figcaption");
+      const caption=grid.querySelector(page==="oracle"?"figcaption":"#"+item.id+" figcaption");
       if(!caption)continue;
       for(const id of new Set(item.relatedSections)){
         const section=sections.get(id);
@@ -216,10 +217,31 @@
         const row=element("span","visual-section");
         const link=element("a",null,title);
         link.href=match[1]+".html#"+match[2];
+        if(page==="oracle"){link.target="_blank";link.rel="noopener noreferrer";}
         row.append(link);
         caption.insertBefore(row,caption.querySelector(".visual-discuss"));
       }
     }
+  }
+  if(page==="oracle"){
+    window.showOracleScheme=async (anchor,question,answer,focus,previous)=>{
+      try{
+        const response=await fetch("assets/visuals.json",{cache:"no-cache"});
+        if(!response.ok)return;
+        const manifest=await response.json();
+        if(manifest?.version!==1||!Array.isArray(manifest.items))return;
+        const items=manifest.items.filter(item=>valid(item)&&item.page==="model"&&item.id);
+        const item=window.selectOracleScheme(items,question,answer,focus,previous);
+        if(!item||!anchor.isConnected)return;
+        const figure=drawItem(item);
+        figure.classList.add("oracle-scheme");
+        figure.querySelector("figcaption").prepend(element("small",null,
+          (answer?"Планувальна схема":"З каталогу сайту · відповідь Оракула недоступна")+" · "+item.id));
+        anchor.append(figure);
+        await linkSections(figure,[item]);
+      }catch{/* The dialogue remains usable without illustrations. */}
+    };
+    return;
   }
   async function init(){
     let response;

@@ -84,6 +84,13 @@
 .oracle-chat-link .site-chat-badge[hidden]{display:none}
 .oracle-embedded .oracle-top-nav{justify-content:flex-end;margin-bottom:5px}
 .oracle-embedded .oracle-top-nav>a:first-child{display:none}
+.oracle-scheme{margin:1rem 0 0;white-space:normal}
+.oracle-scheme .visual-expand{display:block;width:100%;padding:0;background:white;border:1px solid #ccd9d0;border-radius:8px;overflow:hidden;cursor:zoom-in}
+.oracle-scheme img{display:block;width:100%;height:auto}
+.oracle-scheme figcaption{display:grid;gap:.25rem;margin-top:.5rem;font-size:.93rem}
+.oracle-scheme small{color:#51695e}
+.oracle-scheme a{color:#245e49;text-decoration:underline}
+.visual-viewer{padding:0;background:#15201d}
 </style><script>if(new URLSearchParams(location.search).get("embedded")==="1"){document.documentElement.classList.add("oracle-embedded");}</script></head>
 <body><main><div class="oracle-top-nav"><a href="model.html">← До Моделі середовища</a><a href="domain.html" style="font-size:13px;font-weight:700;margin-right:10px">Персональний домен · ISTOTA</a><a class="oracle-chat-link" href="messages.html" data-chat-link>Повідомлення <span class="site-chat-badge" data-chat-badge hidden></span></a></div><h1>ОРАКУЛ</h1><p>Автор Моделі середовища — <strong>Archeonomus</strong>. Закрите тестування діалогу на основі матеріалів Моделі середовища. Оракул враховує контекст попередніх реплік.</p><section class="oracle-focus-panel" id="oracle-focus-panel" hidden aria-label="Обрана тема дослідження">
   <div class="oracle-focus-info">
@@ -138,7 +145,7 @@
     Дозволяю зберігати текст моїх запитань і відповідей до 30 днів для аналізу та покращення Оракула.
   </label>
   <p class="access-privacy">Без цієї згоди зберігаються лише технічні показники та тематична категорія звернення. Не вводьте конфіденційні дані. Публікація запитань не передбачена. <a href="privacy.html" target="_blank" rel="noopener">Докладніше про приватність</a>.</p>
-</section><details id="legacy-auth"><summary>Службовий тестовий доступ</summary><div class="auth-settings"><label for="token">Тестовий пароль</label><input type="password" id="token" form="form" autocomplete="off" required minlength="24"><small>Введіть ORACLE_TEST_TOKEN, а не ключ OpenAI. Пароль не записується в код чи сховище сайту.</small></div></details><h2>Діалог</h2><div id="thread" aria-live="polite" aria-label="Історія діалогу"><p class="empty">Тут з’являться запитання та відповіді.</p></div><form id="form" class="composer"><label id="question-label" for="question">Ваше запитання Оракулу</label><textarea id="question" rows="7" required maxlength="4000" placeholder="Поставте запитання своїми словами…"></textarea><small>Можна поставити власне запитання або обрати одну з плашок вище. Контекст діалогу зберігається. Enter — надіслати, Shift+Enter — новий рядок.</small><button id="send" type="submit">Запитати Оракула</button></form><div id="result" role="status" aria-live="polite"></div><section id="guest-limit-notice" class="oracle-limit-notice" role="alert" aria-live="assertive" hidden><strong>Гостьова сесія завершена</strong><p id="guest-limit-message">Ви використали 5 безкоштовних запитань. Для продовження увійдіть або зареєструйтеся.</p><button type="button" id="guest-limit-signin">Перейти до входу / реєстрації</button></section><button id="restart" type="button" class="secondary">Новий діалог</button><p><small>Пам’ять діалогу: до 6 останніх обмінів. Історія не записується у сховище браузера та зникає після оновлення сторінки або закриття вкладки.</small></p><p><small>Запити та попередні репліки передаються через Cloudflare до OpenAI. Не вводьте конфіденційних відомостей. Кожен успішний запит використовує баланс API.</small></p></main><div id="thinking" class="thinking-overlay" role="status" aria-live="polite" aria-atomic="true" hidden><div class="thinking-card"><div class="thinking-dots" aria-hidden="true"><span class="thinking-dot"></span><span class="thinking-dot"></span><span class="thinking-dot"></span></div><div class="thinking-label">Оракул шаманить…</div></div></div><script src="assets/oracle-auth.js?v=20261203-guest-access"></script><script>
+</section><details id="legacy-auth"><summary>Службовий тестовий доступ</summary><div class="auth-settings"><label for="token">Тестовий пароль</label><input type="password" id="token" form="form" autocomplete="off" required minlength="24"><small>Введіть ORACLE_TEST_TOKEN, а не ключ OpenAI. Пароль не записується в код чи сховище сайту.</small></div></details><h2>Діалог</h2><div id="thread" aria-live="polite" aria-label="Історія діалогу"><p class="empty">Тут з’являться запитання та відповіді.</p></div><form id="form" class="composer"><label id="question-label" for="question">Ваше запитання Оракулу</label><textarea id="question" rows="7" required maxlength="4000" placeholder="Поставте запитання своїми словами…"></textarea><small>Можна поставити власне запитання або обрати одну з плашок вище. Контекст діалогу зберігається. Enter — надіслати, Shift+Enter — новий рядок.</small><button id="send" type="submit">Запитати Оракула</button></form><div id="result" role="status" aria-live="polite"></div><section id="guest-limit-notice" class="oracle-limit-notice" role="alert" aria-live="assertive" hidden><strong>Гостьова сесія завершена</strong><p id="guest-limit-message">Ви використали 5 безкоштовних запитань. Для продовження увійдіть або зареєструйтеся.</p><button type="button" id="guest-limit-signin">Перейти до входу / реєстрації</button></section><button id="restart" type="button" class="secondary">Новий діалог</button><p><small>Пам’ять діалогу: до 6 останніх обмінів. Історія не записується у сховище браузера та зникає після оновлення сторінки або закриття вкладки.</small></p><p><small>Запити та попередні репліки передаються через Cloudflare до OpenAI. Не вводьте конфіденційних відомостей. Кожен успішний запит використовує баланс API.</small></p></main><div id="thinking" class="thinking-overlay" role="status" aria-live="polite" aria-atomic="true" hidden><div class="thinking-card"><div class="thinking-dots" aria-hidden="true"><span class="thinking-dot"></span><span class="thinking-dot"></span><span class="thinking-dot"></span></div><div class="thinking-label">Оракул шаманить…</div></div></div><script src="assets/oracle-schemes.js"></script><script src="assets/visuals.js?v=oracle1"></script><script src="assets/oracle-auth.js?v=20261203-guest-access"></script><script>
 const form = document.getElementById("form");
 const token = document.getElementById("token");
 const question = document.getElementById("question");
@@ -421,6 +428,9 @@ function addMessage(role, content, sources = [], truncated = false, suggestions 
   }
 
   card.append(header, body);
+  if(role==="assistant"&&originalQuestion){
+    window.showOracleScheme?.(body,originalQuestion,content,focusContext,history.at(-2)?.content||"");
+  }
   if (sources.length) {
     const refs = document.createElement("div");
     refs.className = "sources";
@@ -646,6 +656,11 @@ async function askOracle(q, route = null) {
         : "Помилка " + response.status + ": " +
           (data.error || "Запит не виконано") +
           (data.status ? " (API: " + data.status + ")" : "");
+      if(response.status>=500){
+        const preview=document.createElement("div");
+        status.append(preview);
+        window.showOracleScheme?.(preview,q,"",focusContext,history.at(-2)?.content||"");
+      }
       return;
     }
     const focusNotApplied=Boolean(focusContext&&data.focus_applied!==focusContext);
