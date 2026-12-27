@@ -531,6 +531,49 @@ const ORACLE_V03_RESEARCH_OUTPUT_SCHEMA=(()=>{
   })}});
 })();
 
+// K-06.15: only the specific failed contract is editable in a repair response.
+// The original statements, IDs, scope, premises, evidence and gaps are immutable.
+const ORACLE_V03_TERM_PATCH_SCHEMA=oracleV03Obj({terms:{type:"array",items:oracleV03Obj({
+  term_index:{type:"integer"},attested_forms:{type:"array",items:oracleV03String},
+  additional_evidence_ids:{type:"array",items:oracleV03String}
+})}});
+const ORACLE_V03_GRAPH_PATCH_SCHEMA=oracleV03Obj({
+  aspects:ORACLE_V03_RESEARCH_SCHEMA.properties.aspects,
+  relations:ORACLE_V03_RESEARCH_SCHEMA.properties.relations
+});
+function oracleV03ApplyResearchPatch(raw,patch,mode,failures=[]){
+  const exact=(x,keys)=>x&&typeof x==="object"&&!Array.isArray(x)&&
+    Object.keys(x).length===keys.length&&keys.every(k=>Object.hasOwn(x,k));
+  const strings=x=>Array.isArray(x)&&x.every(v=>typeof v==="string"&&v.trim());
+  const reject=()=>{throw Error("research_repair_patch_scope")};
+  if(mode==="terms"){
+    if(!exact(patch,["terms"])||!Array.isArray(patch.terms))reject();
+    const required=new Map(failures.map(f=>[f.term_index,new Set(f.form_indexes)]));
+    if(patch.terms.length!==required.size||!required.size)reject();
+    const rows=new Map();
+    for(const row of patch.terms){
+      if(!exact(row,["term_index","attested_forms","additional_evidence_ids"])||
+        !required.has(row.term_index)||rows.has(row.term_index)||!strings(row.attested_forms)||
+        !row.attested_forms.length||!strings(row.additional_evidence_ids))reject();
+      const original=raw.terminology[row.term_index],invalid=required.get(row.term_index);
+      if(!original||original.attested_forms.some((v,i)=>!invalid.has(i)&&!row.attested_forms.includes(v)))reject();
+      rows.set(row.term_index,{...original,attested_forms:row.attested_forms,
+        evidence_ids:[...new Set([...original.evidence_ids,...row.additional_evidence_ids])]});
+    }
+    return {...raw,terminology:raw.terminology.map((t,i)=>rows.get(i)||t)};
+  }
+  if(mode!=="graph"||!exact(patch,["aspects","relations"])||
+    !Array.isArray(patch.aspects)||!Array.isArray(patch.relations))reject();
+  // A path can be split into several paths, but no requested part can disappear.
+  const key=a=>JSON.stringify([a?.part,a?.kind]);
+  const parts=new Set(raw.aspects.map(key)),next=new Set(patch.aspects.map(key));
+  if(parts.size!==next.size||[...parts].some(p=>!next.has(p)))reject();
+  const associations=rows=>new Set(rows.flatMap(a=>Array.isArray(a?.gap_ids)?a.gap_ids.map(g=>JSON.stringify([key(a),g])):[]));
+  const oldGaps=associations(raw.aspects),newGaps=associations(patch.aspects);
+  if(oldGaps.size!==newGaps.size||[...oldGaps].some(g=>!newGaps.has(g)))reject();
+  return {...raw,aspects:patch.aspects,relations:patch.relations};
+}
+
 function oracleV03DeriveSignificance(raw,point){
   if(!Array.isArray(raw?.claims))return raw;
   return {...raw,claims:raw.claims.map((c,i)=>{
@@ -1798,8 +1841,9 @@ async function oracleV03ResearchAndAnswer(input,session,model,extra,progress,fau
   for(;;){
     try{candidate=validate(working);break}
     catch(e){
-      if(!repairable.has(e?.message)||attempted.size>=2)throw e;
       const {code,path,detail,term_form_failures}=fault.report(e,[]);
+      const graphRef=code==="research_claim_ref"&&/^(?:relations|aspects)\[\d+\]/.test(path||"");
+      if((!repairable.has(e?.message)&&!graphRef)||attempted.size>=2)throw e;
       const failure={code,path,detail,...(term_form_failures?{term_form_failures}:{})};
       const fingerprint=JSON.stringify(failure);
       if(attempted.has(fingerprint))throw e;
@@ -1808,13 +1852,15 @@ async function oracleV03ResearchAndAnswer(input,session,model,extra,progress,fau
       repairs.push(repair);
       if(trace){extra.research_repair=repair;extra.research_repairs=repairs;}
       fault.mark("research_repair_model");
-      working=await model("research",ORACLE_V03_RESEARCH_TASK+"\n"+
-        "Контрольоване коригування: previous_research — неперевірений результат, validation_error — точне місце відмови. "+
-        "Поверни весь виправлений research за тією самою схемою. term_form_failures містить усі виявлені незасвідчені форми: term_index — індекс у terminology, form_indexes — індекси в attested_forms, відлік від нуля. Виправ кожну з них дослівною формою з відповідних блоків; не змінюй уже засвідчені форми без змістової підстави. За відсутності засвідчення чесно познач статус і прогалину за потреби. "+
-        "Перевір усі aspects: кожен ID вузла та визначальна basis_id переходу мають бути essential за реальним наслідком вилучення. Для research_nonessential_link звір необхідність саме зазначеного claim_id або підстав переходу; пояснювальні й суміжні положення збережи поза визначальним шляхом, якщо вони справді не є необхідними. Не підвищуй і не знижуй omission формально. "+
-        "Для переходу перевір тип, напрямок, суміжні ID і визначальну підставу за джерелами; не вигадуй зв’язок, а за відсутності знань познач прогалину. Перевір усі essential на повне охоплення. "+
-        "Не вилучай необхідні положення лише для проходження контролю. Не змінюй предмет запиту. Не формуй відповідь.",
-        {...context("research"),previous_research:working,validation_error:failure,previous_validation_errors:repairs.slice(0,-1).map(({status,...failure})=>failure)},ORACLE_V03_RESEARCH_OUTPUT_SCHEMA,session,{allowRetrieval:false});
+      const termMode=code==="research_term_form",mode=termMode?"terms":"graph";
+      const task=termMode?
+        "Локальна корекція засвідчених словоформ, не нове дослідження. У terms поверни рівно один запис для кожного term_index з validation_error.term_form_failures, індекси від нуля. Для кожного запису скопіюй attested_forms дослівно з відповідних блоків. Збережи всі вже засвідчені форми; заміни або вилучи лише незасвідчені форми, залишивши щонайменше одну засвідчену форму того самого поняття та обсягу. У additional_evidence_ids вкажи лише потрібні додаткові блоки з наданих знань. Не змінюй інші поля первинного research, не змінюй статус, предмет, обсяг поняття чи висновки. Поверни тільки зміни за схемою.":
+        "Локальна корекція структури змістових зв’язків. Поверни лише aspects та relations за схемою. Використовуй тільки наявні claim IDs, збережи всі предмети part, усі gaps і всі визначальні положення, їхні omission та докази. Не включай пояснювальні або суміжні твердження до визначальних шляхів. Для кожного переходу потрібна підтверджена визначальна підстава того самого виду і напрямку; не вигадуй причинність і не змішуй різні типи. Не змінюй kind існуючої частини запиту, зберігай її зв’язки з gaps; за потреби поділи шлях на частини того самого виду. Не утворюй нових висновків або прогалин лише для проходження перевірки. "+ORACLE_V03_COMPLETENESS_RULES;
+      const patch=await model("research",task,
+        {...context("research"),previous_research:working,validation_error:failure,previous_validation_errors:repairs.slice(0,-1).map(({status,...failure})=>failure)},
+        termMode?ORACLE_V03_TERM_PATCH_SCHEMA:ORACLE_V03_GRAPH_PATCH_SCHEMA,session,{allowRetrieval:false});
+      fault.mark("research_repair_apply");
+      working=oracleV03ApplyResearchPatch(working,patch,mode,e.term_form_failures);
     }
   }
   if(repairs.length)repairs[repairs.length-1].status="validated";
@@ -2373,39 +2419,8 @@ async function oracleV03ProcedureSmoke(){
     r.aspects[0].kind="dependency";r.aspects[0].claim_ids.push("C2");
     return r;
   };
-  await test("research_term_repair_then_synthesis",async()=>{
-    const bad=invalidTerm(),fixed=invalidTerm();
-    fixed.terminology[0].attested_forms=["Екологічний каркас"];
-    const {result,bodies}=await traceRunForPair([bad,fixed,synthesisFixture()]);
-    const repair=JSON.parse(bodies[1].input[0].content);
-    const synthesis=JSON.parse(bodies[2].input[0].content);
-    return result.ok&&bodies.length===3&&bodies[1].tool_choice==="none"&&
-      repair.validation_error.code==="research_term_form"&&repair.validation_error.path==="terminology[0]"&&
-      repair.validation_error.detail.evidence_ids[0]==="F1-1"&&
-      JSON.stringify(repair.previous_research)===JSON.stringify(bad)&&
-      synthesis.research.terminology[0].attested_forms[0]==="Екологічний каркас"&&
-      result.diagnostics.research_repair.status==="validated";
-  });
-  await test("research_transition_repair_then_synthesis",async()=>{
-    const bad=missingTransition(),fixed=missingTransition();
-    fixed.relations=[{kind:"dependency",from:"C1",to:"C2",basis_id:"C2"}];
-    const final=synthesisFixture({...good,answer:"Тестова відповідь. Друге визначальне положення.",
-      assessment:{...good.assessment,claims:[
-        {kind:"author",statement:"Тестова відповідь.",evidence_ids:["F1-1"]},
-        {kind:"author",statement:"Друге визначальне положення.",evidence_ids:["F1-1"]}]}});
-    final.coverage.push({claim_id:"C2",status:"included",claim_index:2,issue_index:0,gap_index:0});
-    const {result,bodies}=await traceRunForPair([bad,fixed,final]);
-    const repair=JSON.parse(bodies[1].input[0].content);
-    return result.ok&&bodies.length===3&&repair.validation_error.code==="research_missing_transition"&&
-      repair.validation_error.detail.from==="C1"&&repair.validation_error.detail.to==="C2"&&
-      JSON.parse(bodies[2].input[0].content).research.relations[0].basis_id==="C2";
-  });
-  for(const [name,make,code] of [["term",invalidTerm,"research_term_form"],["transition",missingTransition,"research_missing_transition"]])
-    await test("research_repair_exhausted_"+name,async()=>{
-      const bad=make(),{result,bodies}=await traceRunForPair([bad,bad]);
-      return !result.ok&&result.error===code&&bodies.length===2&&
-        result.diagnostics.failure.code===code&&result.diagnostics.research_repair.status==="attempted";
-    });
+  const termPatch=(forms=["Екологічний каркас"],extra=[])=>({terms:[{term_index:0,attested_forms:forms,additional_evidence_ids:extra}]});
+  const graphPatch=r=>({aspects:r.aspects,relations:r.relations});
   const nonessentialLink=()=>{
     const r=researchFixture();
     r.claims.push({...r.claims[0],id:"C2",omission:"less_clarity"});
@@ -2417,56 +2432,117 @@ async function oracleV03ProcedureSmoke(){
     r.aspects[0].claim_ids=["C1"];
     return r;
   };
+  await test("research_term_repair_then_synthesis",async()=>{
+    const bad=invalidTerm();
+    const {result,bodies}=await traceRunForPair([bad,termPatch(),synthesisFixture()]);
+    const repair=JSON.parse(bodies[1].input[0].content),synthesis=JSON.parse(bodies[2].input[0].content);
+    return result.ok&&bodies.length===3&&bodies[1].tool_choice==="none"&&
+      Object.keys(bodies[1].text.format.schema.properties).join()==="terms"&&
+      repair.validation_error.code==="research_term_form"&&repair.validation_error.path==="terminology[0]"&&
+      repair.validation_error.detail.evidence_ids[0]==="F1-1"&&
+      JSON.stringify(repair.previous_research)===JSON.stringify(bad)&&
+      synthesis.research.terminology[0].attested_forms[0]==="Екологічний каркас"&&
+      JSON.stringify(synthesis.research.claims)===JSON.stringify(oracleV03DeriveSignificance(bad).claims)&&
+      result.diagnostics.research_repair.status==="validated";
+  });
+  await test("research_transition_repair_then_synthesis",async()=>{
+    const bad=missingTransition(),fixed=missingTransition();
+    fixed.relations=[{kind:"dependency",from:"C1",to:"C2",basis_id:"C2"}];
+    const final=synthesisFixture({...good,answer:"Тестова відповідь. Друге визначальне положення.",
+      assessment:{...good.assessment,claims:[
+        {kind:"author",statement:"Тестова відповідь.",evidence_ids:["F1-1"]},
+        {kind:"author",statement:"Друге визначальне положення.",evidence_ids:["F1-1"]}]}}); 
+    final.coverage.push({claim_id:"C2",status:"included",claim_index:2,issue_index:0,gap_index:0});
+    const {result,bodies}=await traceRunForPair([bad,graphPatch(fixed),final]);
+    const repair=JSON.parse(bodies[1].input[0].content);
+    return result.ok&&bodies.length===3&&repair.validation_error.code==="research_missing_transition"&&
+      repair.validation_error.detail.from==="C1"&&repair.validation_error.detail.to==="C2"&&
+      JSON.parse(bodies[2].input[0].content).research.relations[0].basis_id==="C2"&&
+      Object.keys(bodies[1].text.format.schema.properties).join()==="aspects,relations";
+  });
+  for(const [name,make,patch,code] of [
+    ["term",invalidTerm,()=>termPatch(["Відсутня словоформа"]),"research_term_form"],
+    ["transition",missingTransition,r=>graphPatch(r),"research_missing_transition"]])
+    await test("research_repair_exhausted_"+name,async()=>{
+      const bad=make(),{result,bodies}=await traceRunForPair([bad,patch(bad)]);
+      return !result.ok&&result.error===code&&bodies.length===2&&
+        result.diagnostics.failure.code===code&&result.diagnostics.research_repair.status==="attempted";
+    });
   await test("research_nonessential_link_repair",async()=>{
-    const {result,bodies}=await traceRunForPair([nonessentialLink(),fixedNonessential(),synthesisFixture()]);
+    const {result,bodies}=await traceRunForPair([nonessentialLink(),graphPatch(fixedNonessential()),synthesisFixture()]);
     const ctx=JSON.parse(bodies[1].input[0].content);
     return result.ok&&bodies.length===3&&ctx.validation_error.code==="research_nonessential_link"&&
       ctx.validation_error.detail.claim_id==="C2"&&result.diagnostics.research_repair.status==="validated"&&
       JSON.parse(bodies[2].input[0].content).research.claims[1].significance==="explanatory";
   });
   await test("research_term_then_nonessential_link_repair",async()=>{
-    const second=nonessentialLink(),fixed=fixedNonessential();
-    const {result,bodies}=await traceRunForPair([invalidTerm(),second,fixed,synthesisFixture()]);
+    const bad=nonessentialLink();bad.terminology=invalidTerm().terminology;
+    const {result,bodies}=await traceRunForPair([bad,termPatch(),graphPatch(fixedNonessential()),synthesisFixture()]);
     const ctx=JSON.parse(bodies[2].input[0].content);
     return result.ok&&bodies.length===4&&bodies[2].tool_choice==="none"&&
       ctx.validation_error.code==="research_nonessential_link"&&ctx.previous_validation_errors[0].code==="research_term_form"&&
-      JSON.stringify(ctx.previous_research)===JSON.stringify(second)&&result.diagnostics.research_repairs.length===2&&
-      result.diagnostics.research_repairs[1].status==="validated";
+      ctx.previous_research.terminology[0].attested_forms[0]==="Екологічний каркас"&&
+      result.diagnostics.research_repairs.length===2&&result.diagnostics.research_repairs[1].status==="validated";
   });
   await test("research_term_repair_all_invalid_forms",async()=>{
     const bad=invalidTerm();
     bad.terminology[0].attested_forms.push("Екологічний каркас","Інша відсутня форма");
     bad.terminology.push({...bad.terminology[0],attested_forms:["Не засвідчено"]});
-    const fixed=invalidTerm();fixed.terminology[0].attested_forms=["Екологічний каркас"];
-    const {result,bodies}=await traceRunForPair([bad,fixed,synthesisFixture()]);
+    const patch=termPatch();patch.terms.push({...patch.terms[0],term_index:1});
+    const {result,bodies}=await traceRunForPair([bad,patch,synthesisFixture()]);
     const f=JSON.parse(bodies[1].input[0].content).validation_error.term_form_failures;
     return result.ok&&bodies.length===3&&f.length===2&&f[0].term_index===0&&f[0].form_indexes.join()==="0,2"&&
       f[1].term_index===1&&f[1].form_indexes.join()==="0"&&!JSON.stringify(f).includes("відсутня");
   });
-  await test("research_second_term_location_repair",async()=>{
-    const first=invalidTerm(),second=invalidTerm(),fixed=invalidTerm();
-    fixed.terminology[0].attested_forms=["Екологічний каркас"];
-    second.terminology.unshift({...fixed.terminology[0]});
-    const {result,bodies}=await traceRunForPair([first,second,fixed,synthesisFixture()]);
-    return result.ok&&bodies.length===4&&result.diagnostics.research_repairs[0].path==="terminology[0]"&&
-      result.diagnostics.research_repairs[1].path==="terminology[1]"&&bodies[2].tool_choice==="none";
+  await test("research_term_patch_cannot_change_unaffected_term",async()=>{
+    const bad=invalidTerm();bad.terminology.push({...bad.terminology[0],attested_forms:["Екологічний каркас"]});
+    const patch=termPatch();patch.terms.push({...patch.terms[0],term_index:1});
+    const {result,bodies}=await traceRunForPair([bad,patch]);
+    return !result.ok&&bodies.length===2&&result.error==="research_repair_patch_scope";
   });
-  await test("research_second_term_location_remains_invalid",async()=>{
-    const first=invalidTerm(),second=invalidTerm(),fixed=invalidTerm();
-    fixed.terminology[0].attested_forms=["Екологічний каркас"];
-    second.terminology.unshift({...fixed.terminology[0]});
-    const {result,bodies}=await traceRunForPair([first,second,second]);
-    return !result.ok&&bodies.length===3&&result.error==="research_term_form"&&
-      result.diagnostics.failure.term_form_failures[0].term_index===1;
+  await test("research_term_patch_preserves_valid_forms",async()=>{
+    const bad=invalidTerm();bad.terminology[0].attested_forms.push("Екологічний каркас");
+    const {result,bodies}=await traceRunForPair([bad,termPatch(["каркас"])]);
+    return !result.ok&&bodies.length===2&&result.error==="research_repair_patch_scope";
   });
   await test("research_distinct_repair_limit",async()=>{
-    const {result,bodies}=await traceRunForPair([invalidTerm(),nonessentialLink(),missingTransition()]);
-    return !result.ok&&result.error==="research_missing_transition"&&bodies.length===3&&
-      result.diagnostics.research_repairs.length===2;
+    const bad=nonessentialLink();bad.terminology=invalidTerm().terminology;
+    const malformed=fixedNonessential();malformed.relations=[{kind:"dependency",from:"C1",to:"C99",basis_id:"C1"}];
+    const {result,bodies}=await traceRunForPair([bad,termPatch(),graphPatch(malformed)]);
+    return !result.ok&&result.error==="research_claim_ref"&&bodies.length===3&&result.diagnostics.research_repairs.length===2;
   });
   await test("research_repeated_nonessential_link_stops",async()=>{
-    const bad=nonessentialLink(),{result,bodies}=await traceRunForPair([bad,bad]);
+    const bad=nonessentialLink(),{result,bodies}=await traceRunForPair([bad,graphPatch(bad)]);
     return !result.ok&&result.error==="research_nonessential_link"&&bodies.length===2;
+  });
+  await test("research_relation_ref_repair_preserves_claims",async()=>{
+    const bad=researchFixture();bad.relations=[{kind:"condition",from:"C1",to:"C99",basis_id:"C1"}];
+    const {result,bodies}=await traceRunForPair([bad,graphPatch(researchFixture()),synthesisFixture()]);
+    return result.ok&&bodies.length===3&&JSON.parse(bodies[1].input[0].content).validation_error.code==="research_claim_ref"&&
+      JSON.stringify(JSON.parse(bodies[2].input[0].content).research.claims)===JSON.stringify(oracleV03DeriveSignificance(bad).claims);
+  });
+  await test("research_graph_patch_cannot_drop_requested_part",async()=>{
+    const bad=missingTransition(),patch=graphPatch(bad);patch.aspects=[];
+    const {result,bodies}=await traceRunForPair([bad,patch]);
+    return !result.ok&&bodies.length===2&&result.error==="research_repair_patch_scope";
+  });
+  await test("research_graph_patch_cannot_replace_mechanism_with_direct",async()=>{
+    const bad=missingTransition(),patch=graphPatch(bad);
+    patch.aspects=patch.aspects.map(a=>({...a,kind:"direct"}));
+    const {result,bodies}=await traceRunForPair([bad,patch]);
+    return !result.ok&&bodies.length===2&&result.error==="research_repair_patch_scope";
+  });
+  await test("research_graph_patch_cannot_reassign_gap",()=>{
+    const bad=missingTransition();
+    bad.aspects[0].gap_ids=["G1"];bad.gaps=[{id:"G1",issue:"Брак",reading_goal:"Уточнити"}];bad.understanding="limited";
+    const patch=graphPatch(bad);patch.aspects=patch.aspects.map(a=>({...a,gap_ids:[]}));
+    try{oracleV03ApplyResearchPatch(bad,patch,"graph");return false}
+    catch(e){return e.message==="research_repair_patch_scope"}
+  });
+  await test("research_term_patch_cannot_rewrite_claim",async()=>{
+    const bad=invalidTerm(),patch={...termPatch(),claims:[]};
+    const {result,bodies}=await traceRunForPair([bad,patch]);
+    return !result.ok&&bodies.length===2&&result.error==="research_repair_patch_scope";
   });
   await test("research_nonessential_transition_basis_location",()=>{
     const r=missingTransition();
@@ -2538,8 +2614,8 @@ async function oracleV03ProcedureSmoke(){
     return !result.ok&&bodies.length===3&&result.error==="unexpected_retrieval_tool_calls"&&bodies[2].tool_choice==="none";
   });
   await test("research_repair_full_validation_unchanged",async()=>{
-    const bad=invalidTerm(),fixed=researchFixture();fixed.claims[0].evidence_ids=["F99-1"];
-    const {result,bodies}=await traceRunForPair([bad,fixed]);
+    const bad=invalidTerm();
+    const {result,bodies}=await traceRunForPair([bad,termPatch(["Екологічний каркас"],["F99-1"])]);
     return !result.ok&&result.error==="research_unknown_basis"&&bodies.length===2;
   });
   await test("research_repair_cannot_retrieve",async()=>{
@@ -3659,7 +3735,8 @@ async function oracleV03RegressionSmoke(){
       related_questions:["Від чого залежить розмір об’єкта?"]};
     change(research,answer);
     const tool=(name,args)=>({type:"function_call",name,call_id:"test_"+name,arguments:JSON.stringify(args)});
-    const steps=[tool("search_corpus",{query:"Ознака"}),tool("read_material",{id:evidence.id}),research,...(repeatInvalid?[research]:[]),
+    const repeatedPatch=research.terminology.length?{terms:research.terminology.map((t,term_index)=>({term_index,attested_forms:t.attested_forms,additional_evidence_ids:[]}))}:{aspects:research.aspects,relations:research.relations};
+    const steps=[tool("search_corpus",{query:"Ознака"}),tool("read_material",{id:evidence.id}),research,...(repeatInvalid?[repeatedPatch]:[]),
       tool("read_materials",{ids:["МС-029",evidence.id]}),answer,...(repeatSynthesis?[answer]:[])];
     const fetcher=async(url,init)=>{
       const step=steps[requests.length];requests.push(JSON.parse(init.body));
