@@ -537,11 +537,15 @@ const ORACLE_V03_TERM_PATCH_SCHEMA=oracleV03Obj({terms:{type:"array",items:oracl
   term_index:{type:"integer"},attested_forms:{type:"array",items:oracleV03String},
   additional_evidence_ids:{type:"array",items:oracleV03String}
 })}});
-const ORACLE_V03_GRAPH_PATCH_SCHEMA=oracleV03Obj({
-  aspects:ORACLE_V03_RESEARCH_SCHEMA.properties.aspects,
-  relations:ORACLE_V03_RESEARCH_SCHEMA.properties.relations
-});
-function oracleV03ApplyResearchPatch(raw,patch,mode,failures=[]){
+function oracleV03GraphPatchSchema(raw,aspectIndex){
+  const ids={type:"string",enum:raw.claims.map(c=>c.id)};
+  const relations={type:"array",items:oracleV03Obj({
+    ...ORACLE_V03_RESEARCH_SCHEMA.properties.relations.items.properties,
+    from:ids,to:ids,basis_id:ids
+  })};
+  return oracleV03Obj(aspectIndex===null?{relations}:{claim_paths:{type:"array",items:{type:"array",items:ids}},relations});
+}
+function oracleV03ApplyResearchPatch(raw,patch,mode,failures=[],aspectIndex=null){
   const exact=(x,keys)=>x&&typeof x==="object"&&!Array.isArray(x)&&
     Object.keys(x).length===keys.length&&keys.every(k=>Object.hasOwn(x,k));
   const strings=x=>Array.isArray(x)&&x.every(v=>typeof v==="string"&&v.trim());
@@ -562,16 +566,16 @@ function oracleV03ApplyResearchPatch(raw,patch,mode,failures=[]){
     }
     return {...raw,terminology:raw.terminology.map((t,i)=>rows.get(i)||t)};
   }
-  if(mode!=="graph"||!exact(patch,["aspects","relations"])||
-    !Array.isArray(patch.aspects)||!Array.isArray(patch.relations))reject();
-  // A path can be split into several paths, but no requested part can disappear.
-  const key=a=>JSON.stringify([a?.part,a?.kind]);
-  const parts=new Set(raw.aspects.map(key)),next=new Set(patch.aspects.map(key));
-  if(parts.size!==next.size||[...parts].some(p=>!next.has(p)))reject();
-  const associations=rows=>new Set(rows.flatMap(a=>Array.isArray(a?.gap_ids)?a.gap_ids.map(g=>JSON.stringify([key(a),g])):[]));
-  const oldGaps=associations(raw.aspects),newGaps=associations(patch.aspects);
-  if(oldGaps.size!==newGaps.size||[...oldGaps].some(g=>!newGaps.has(g)))reject();
-  return {...raw,aspects:patch.aspects,relations:patch.relations};
+  if(mode!=="graph"||!exact(patch,aspectIndex===null?["relations"]:["claim_paths","relations"])||
+    !Array.isArray(patch.relations))reject();
+  if(aspectIndex===null)return {...raw,relations:patch.relations};
+  // Only the affected path's membership is editable; its subject, kind and
+  // gap associations are copied by the Worker, not generated again.
+  const original=raw.aspects[aspectIndex];
+  if(!original||!Array.isArray(patch.claim_paths)||!patch.claim_paths.length||
+    !patch.claim_paths.every(strings))reject();
+  return {...raw,aspects:raw.aspects.flatMap((a,i)=>i===aspectIndex?
+    patch.claim_paths.map(claim_ids=>({...a,claim_ids})):[a]),relations:patch.relations};
 }
 
 function oracleV03DeriveSignificance(raw,point){
@@ -1853,14 +1857,16 @@ async function oracleV03ResearchAndAnswer(input,session,model,extra,progress,fau
       if(trace){extra.research_repair=repair;extra.research_repairs=repairs;}
       fault.mark("research_repair_model");
       const termMode=code==="research_term_form",mode=termMode?"terms":"graph";
+      const aspectMatch=/^aspects\[(\d+)\]/.exec(path||"");
+      const aspectIndex=aspectMatch?Number(aspectMatch[1]):null;
       const task=termMode?
         "Локальна корекція засвідчених словоформ, не нове дослідження. У terms поверни рівно один запис для кожного term_index з validation_error.term_form_failures, індекси від нуля. Для кожного запису скопіюй attested_forms дослівно з відповідних блоків. Збережи всі вже засвідчені форми; заміни або вилучи лише незасвідчені форми, залишивши щонайменше одну засвідчену форму того самого поняття та обсягу. У additional_evidence_ids вкажи лише потрібні додаткові блоки з наданих знань. Не змінюй інші поля первинного research, не змінюй статус, предмет, обсяг поняття чи висновки. Поверни тільки зміни за схемою.":
-        "Локальна корекція структури змістових зв’язків. Поверни лише aspects та relations за схемою. Використовуй тільки наявні claim IDs, збережи всі предмети part, усі gaps і всі визначальні положення, їхні omission та докази. Не включай пояснювальні або суміжні твердження до визначальних шляхів. Для кожного переходу потрібна підтверджена визначальна підстава того самого виду і напрямку; не вигадуй причинність і не змішуй різні типи. Не змінюй kind існуючої частини запиту, зберігай її зв’язки з gaps; за потреби поділи шлях на частини того самого виду. Не утворюй нових висновків або прогалин лише для проходження перевірки. "+ORACLE_V03_COMPLETENESS_RULES;
+        "Локальна корекція структури змістових зв’язків. Поверни relations за схемою, використовуючи лише наявні claim IDs. Якщо схема містить claim_paths, поверни один або кілька списків ID лише для aspect_index; для незмінного шляху поверни його початковий claim_ids як один список. Worker сам зберігає part, kind і gap_ids; не повертай ці поля. Збережи всі визначальні положення, їхню значущість і докази. Не включай пояснювальні або суміжні твердження до визначальних шляхів. Для кожного переходу потрібна підтверджена визначальна підстава того самого виду і напрямку; не вигадуй причинність і не змішуй різні типи. Не утворюй нових висновків або прогалин лише для проходження перевірки. "+ORACLE_V03_COMPLETENESS_RULES;
       const patch=await model("research",task,
-        {...context("research"),previous_research:working,validation_error:failure,previous_validation_errors:repairs.slice(0,-1).map(({status,...failure})=>failure)},
-        termMode?ORACLE_V03_TERM_PATCH_SCHEMA:ORACLE_V03_GRAPH_PATCH_SCHEMA,session,{allowRetrieval:false});
+        {...context("research"),previous_research:working,validation_error:failure,aspect_index:aspectIndex,previous_validation_errors:repairs.slice(0,-1).map(({status,...failure})=>failure)},
+        termMode?ORACLE_V03_TERM_PATCH_SCHEMA:oracleV03GraphPatchSchema(working,aspectIndex),session,{allowRetrieval:false});
       fault.mark("research_repair_apply");
-      working=oracleV03ApplyResearchPatch(working,patch,mode,e.term_form_failures);
+      working=oracleV03ApplyResearchPatch(working,patch,mode,e.term_form_failures,aspectIndex);
     }
   }
   if(repairs.length)repairs[repairs.length-1].status="validated";
@@ -2420,7 +2426,7 @@ async function oracleV03ProcedureSmoke(){
     return r;
   };
   const termPatch=(forms=["Екологічний каркас"],extra=[])=>({terms:[{term_index:0,attested_forms:forms,additional_evidence_ids:extra}]});
-  const graphPatch=r=>({aspects:r.aspects,relations:r.relations});
+  const graphPatch=r=>({claim_paths:[r.aspects[0].claim_ids],relations:r.relations});
   const nonessentialLink=()=>{
     const r=researchFixture();
     r.claims.push({...r.claims[0],id:"C2",omission:"less_clarity"});
@@ -2458,7 +2464,7 @@ async function oracleV03ProcedureSmoke(){
     return result.ok&&bodies.length===3&&repair.validation_error.code==="research_missing_transition"&&
       repair.validation_error.detail.from==="C1"&&repair.validation_error.detail.to==="C2"&&
       JSON.parse(bodies[2].input[0].content).research.relations[0].basis_id==="C2"&&
-      Object.keys(bodies[1].text.format.schema.properties).join()==="aspects,relations";
+      Object.keys(bodies[1].text.format.schema.properties).join()==="claim_paths,relations";
   });
   for(const [name,make,patch,code] of [
     ["term",invalidTerm,()=>termPatch(["Відсутня словоформа"]),"research_term_form"],
@@ -2517,27 +2523,38 @@ async function oracleV03ProcedureSmoke(){
   });
   await test("research_relation_ref_repair_preserves_claims",async()=>{
     const bad=researchFixture();bad.relations=[{kind:"condition",from:"C1",to:"C99",basis_id:"C1"}];
-    const {result,bodies}=await traceRunForPair([bad,graphPatch(researchFixture()),synthesisFixture()]);
+    const {result,bodies}=await traceRunForPair([bad,{relations:[]},synthesisFixture()]);
     return result.ok&&bodies.length===3&&JSON.parse(bodies[1].input[0].content).validation_error.code==="research_claim_ref"&&
       JSON.stringify(JSON.parse(bodies[2].input[0].content).research.claims)===JSON.stringify(oracleV03DeriveSignificance(bad).claims);
   });
   await test("research_graph_patch_cannot_drop_requested_part",async()=>{
-    const bad=missingTransition(),patch=graphPatch(bad);patch.aspects=[];
+    const bad=missingTransition(),patch=graphPatch(bad);patch.claim_paths=[];
     const {result,bodies}=await traceRunForPair([bad,patch]);
     return !result.ok&&bodies.length===2&&result.error==="research_repair_patch_scope";
   });
   await test("research_graph_patch_cannot_replace_mechanism_with_direct",async()=>{
     const bad=missingTransition(),patch=graphPatch(bad);
-    patch.aspects=patch.aspects.map(a=>({...a,kind:"direct"}));
+    patch.kind="direct";
     const {result,bodies}=await traceRunForPair([bad,patch]);
     return !result.ok&&bodies.length===2&&result.error==="research_repair_patch_scope";
   });
   await test("research_graph_patch_cannot_reassign_gap",()=>{
     const bad=missingTransition();
     bad.aspects[0].gap_ids=["G1"];bad.gaps=[{id:"G1",issue:"Брак",reading_goal:"Уточнити"}];bad.understanding="limited";
-    const patch=graphPatch(bad);patch.aspects=patch.aspects.map(a=>({...a,gap_ids:[]}));
-    try{oracleV03ApplyResearchPatch(bad,patch,"graph");return false}
+    const patch=graphPatch(bad);patch.gap_ids=[];
+    try{oracleV03ApplyResearchPatch(bad,patch,"graph",[],0);return false}
     catch(e){return e.message==="research_repair_patch_scope"}
+  });
+  await test("research_relation_patch_schema_limits_ids",()=>{
+    const raw=missingTransition(),schema=oracleV03GraphPatchSchema(raw,null);
+    return Object.keys(schema.properties).join()==="relations"&&
+      ["from","to","basis_id"].every(k=>schema.properties.relations.items.properties[k].enum.join()==="C1,C2");
+  });
+  await test("research_graph_patch_copies_immutable_aspect_fields",()=>{
+    const bad=missingTransition();bad.aspects[0].gap_ids=["G1"];
+    const out=oracleV03ApplyResearchPatch(bad,{claim_paths:[["C1"],["C2"]],relations:[]},"graph",[],0);
+    return out.aspects.length===2&&out.aspects.every(a=>a.part===bad.aspects[0].part&&a.kind==="dependency"&&a.gap_ids.join()==="G1")&&
+      out.claims===bad.claims&&out.gaps===bad.gaps;
   });
   await test("research_term_patch_cannot_rewrite_claim",async()=>{
     const bad=invalidTerm(),patch={...termPatch(),claims:[]};
@@ -3735,7 +3752,7 @@ async function oracleV03RegressionSmoke(){
       related_questions:["Від чого залежить розмір об’єкта?"]};
     change(research,answer);
     const tool=(name,args)=>({type:"function_call",name,call_id:"test_"+name,arguments:JSON.stringify(args)});
-    const repeatedPatch=research.terminology.length?{terms:research.terminology.map((t,term_index)=>({term_index,attested_forms:t.attested_forms,additional_evidence_ids:[]}))}:{aspects:research.aspects,relations:research.relations};
+    const repeatedPatch=research.terminology.length?{terms:research.terminology.map((t,term_index)=>({term_index,attested_forms:t.attested_forms,additional_evidence_ids:[]}))}:{claim_paths:[research.aspects[0].claim_ids],relations:research.relations};
     const steps=[tool("search_corpus",{query:"Ознака"}),tool("read_material",{id:evidence.id}),research,...(repeatInvalid?[repeatedPatch]:[]),
       tool("read_materials",{ids:["МС-029",evidence.id]}),answer,...(repeatSynthesis?[answer]:[])];
     const fetcher=async(url,init)=>{
