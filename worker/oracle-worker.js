@@ -1549,7 +1549,7 @@ function oracleV03MakeModel(env,calls,fetcher=fetch,config=oracleV03FixtureConfi
   return async(phase,task,input,schema,session=null,options={})=>{
     let conversation=[{role:"user",content:JSON.stringify(input)}];
     const rules=phase==="research"?ORACLE_V03_RESEARCH_RULES:
-      phase==="synthesis"?ORACLE_V03_SYNTHESIS_RULES:ORACLE_V03_COMMON_PROCEDURE_RULES;
+      phase==="synthesis"?(options.schemaName==="oracle_v03_synthesis_compact"?ORACLE_V03_RESEARCH_RULES+"\n"+ORACLE_V03_PUBLICATION_RULES:ORACLE_V03_SYNTHESIS_RULES):ORACLE_V03_COMMON_PROCEDURE_RULES;
     const instructions=config.methodology+"\n"+rules+"\n"+task;
     for(let round=0;round<=ORACLE_V03_MAX_TOOL_ROUNDS;round++){
       const started=Date.now(),row={phase,round:round+1,status:"attempted",http_status:null,usage:null,duration_ms:0};calls.push(row);
@@ -1557,7 +1557,7 @@ function oracleV03MakeModel(env,calls,fetcher=fetch,config=oracleV03FixtureConfi
       let data;
       try{
         const payload={model:env.ORACLE_V03_MODEL||"gpt-6-luna",instructions:instructions+(session&&!allowTools?(options.allowRetrieval===false?"\nКоригування лише за вже отриманими знаннями; додаткові звернення заборонені.":"\nТехнічний ліміт звернень цієї процедури вичерпано. Заверши її за фактично отриманими знаннями; прямо познач, які потрібні знання не отримано."):""),
-          input:session?conversation:JSON.stringify(input),reasoning:{effort:"medium"},text:{format:{type:"json_schema",name:phase==="research"&&["oracle_v03_research_term_patch","oracle_v03_research_graph_patch","oracle_v03_research_compact"].includes(options.schemaName)?options.schemaName:"oracle_v03_"+phase,strict:true,schema}},max_output_tokens:phase==="synthesis"&&options.maxOutputTokens===12000?12000:8000,store:false,truncation:"disabled",
+          input:session?conversation:JSON.stringify(input),reasoning:{effort:"medium"},text:{format:{type:"json_schema",name:phase==="research"&&["oracle_v03_research_term_patch","oracle_v03_research_graph_patch","oracle_v03_research_compact"].includes(options.schemaName)?options.schemaName:phase==="synthesis"&&options.schemaName==="oracle_v03_synthesis_compact"?options.schemaName:"oracle_v03_"+phase,strict:true,schema}},max_output_tokens:phase==="synthesis"&&options.maxOutputTokens===12000?12000:8000,store:false,truncation:"disabled",
           ...(session?{include:["reasoning.encrypted_content"],tools:ORACLE_V03_RETRIEVAL_TOOLS,tool_choice:allowTools?"auto":"none",parallel_tool_calls:false}:{})};
         if(session?.trace){
           const view=round===0?input.knowledge:JSON.parse(conversation.at(-1).output);
@@ -1922,7 +1922,7 @@ function oracleV03ValidateCompact(raw,knowledge,point){
   return {subject:raw.subject,claims,gaps,understanding:gaps.length?"limited":"sufficient",
     search_queries_not_evidence:Array.from(knowledge.researchSearches||[],([source_id,query])=>({source_id,query}))};
 }
-async function oracleV03CompactResearchAndAnswer(input,session,model,extra,progress,fault){
+async function oracleV03CompactResearchAndAnswer(input,session,model,extra,progress,fault,legacySynthesis=false){
   const {knowledge}=session;
   fault.mark("research_model");
   const raw=await model("research",ORACLE_V03_COMPACT_TASK,{input,...session.navigation?.("research",true),
@@ -1930,10 +1930,119 @@ async function oracleV03CompactResearchAndAnswer(input,session,model,extra,progr
     ORACLE_V03_COMPACT_SCHEMA,session,{schemaName:"oracle_v03_research_compact"});
   fault.mark("research_validation");
   const research=oracleV03ValidateCompact(raw,knowledge,fault.point);
-  return oracleV03SynthesizeResearch(input,session,model,extra,progress,fault,research);
+  return oracleV03SynthesizeResearch(input,session,model,extra,progress,fault,research,!legacySynthesis);
 }
 
-async function oracleV03SynthesizeResearch(input,session,model,extra,progress,fault,research){
+// K-07.2: the model writes each verified public statement exactly once.
+// The Worker assembles the wire answer and assessment from those same rows;
+// accepted findings inherit the original kind and evidence without duplication.
+const ORACLE_V03_COMPACT_SYNTHESIS_SCHEMA=oracleV03Obj({
+  statements:{type:"array",items:oracleV03Obj({
+    text:oracleV03String,operation:{type:"string",enum:["include","revise","add"]},
+    claim_id:oracleV03String,kind:{type:"string",enum:["inherit",...ORACLE_V03_CLAIM_KINDS]},
+    evidence_ids:{type:"array",items:oracleV03String},reason:oracleV03String
+  })},
+  gaps:{type:"array",items:oracleV03Obj({
+    text:oracleV03String,excluded_claim_ids:{type:"array",items:oracleV03String},research_gap_ids:{type:"array",items:oracleV03String}
+  })},
+  resolved_gaps:{type:"array",items:oracleV03Obj({
+    gap_id:oracleV03String,reason:oracleV03String,evidence_ids:{type:"array",items:oracleV03String}
+  })},
+  sources:ORACLE_V03_ANSWER_SCHEMA.properties.sources,
+  further_reading:ORACLE_V03_ANSWER_SCHEMA.properties.further_reading,
+  review_decisions:ORACLE_V03_SYNTHESIS_SCHEMA.properties.review_decisions,
+  strategic_cards:ORACLE_V03_SYNTHESIS_SCHEMA.properties.strategic_cards,
+  related_questions:ORACLE_V03_SYNTHESIS_SCHEMA.properties.related_questions
+});
+const ORACLE_V03_COMPACT_SYNTHESIS_TASK=[
+  ORACLE_V03_SYNTHESIS_TASK.split("\n").slice(0,3).join("\n").replace("в issues","у reason відповідного виправлення"),
+  "Незалежно перевір кожне положення research за текстом доказів і перевір, що всі частини запиту, необхідні зв’язки, передумови, авторські терміни, суперечності та межі враховано. Не вважай research правильним автоматично. Звір також усі пропущені положення за research_review та корпусом, за потреби виконай адресне читання.",
+  "Сформуй стислу завершену відповідь один раз у statements, у природній послідовності. Кожний text — готовий до публікації самостійний змістовий фрагмент, без службових ID, технічних оцінок чи заголовків без змісту. Worker поєднає їх в абзаци, а gaps додасть наприкінці. Не дублюй той самий зміст. Кожний визначальний claim C... має бути охоплений рівно один раз: включи, виправ або явно обмеж.",
+  "include: claim_id — наявний C..., text — змістово вірний після незалежної звірки; kind=inherit, evidence_ids=[], reason порожній. Worker успадковує весь початковий доказовий базис і статус. Не використовуй include, якщо змінив зміст, статус або відкинув хоча б одну підставу. revise: claim_id — наявний C..., text — виправлене положення, kind — фактичний статус, evidence_ids — його повний актуальний доказовий базис, reason — конкретна причина виправлення. add: claim_id порожній, kind і evidence_ids — фактичний статус і докази; reason пояснює, яке необхідне положення було пропущено. Для author/deduction потрібні докази; external не має авторських evidence_ids; hypothesis позначає умовність. Не підміняй авторські знання власними.",
+  "gaps: text — видиме конкретне обмеження відповіді; excluded_claim_ids — C..., які не вдалося підтвердити або виправити, research_gap_ids — G..., що залишилися. Для кожної знайденої раніше прогалини G... потрібне або явне обмеження, або запис у resolved_gaps із конкретною причиною усунення та доказами, використаними в остаточних твердженнях. Не вигадуй невизначеностей. Нове обмеження може не мати попередніх ID. Якщо прогалин немає, gaps=[].",
+  "Для кожного research_review.review_blocks вкажи review_decisions: evidence_id рівно один раз, used якщо блок є в доказах остаточного твердження (reason порожній), redundant або outside з конкретною причиною, gap з дослівним text відповідної прогалини. Для кожного джерела sources/further_reading перевір матеріал і доказовий блок. Не додавай непідтверджених уточнень у назви, описи, питання.",
+  ORACLE_V03_FOLLOWUP_RULES
+].join("\n");
+function oracleV03AdaptCompactSynthesis(raw,research,knowledge,point){
+  // Enforce the closed transport schema locally even with a mocked provider.
+  const check=(v,sc,path)=>{
+    point?.(path,v);
+    if(sc.type==="object"){
+      if(!v||typeof v!=="object"||Array.isArray(v)||Object.keys(v).length!==sc.required.length||sc.required.some(k=>!Object.hasOwn(v,k)))throw Error("synthesis_compact_shape");
+      for(const k of sc.required)check(v[k],sc.properties[k],path+"."+k);
+    }else if(sc.type==="array"){
+      if(!Array.isArray(v))throw Error("synthesis_compact_shape");
+      v.forEach((x,i)=>check(x,sc.items,path+"["+i+"]"));
+    }else if(sc.type==="string"){
+      if(typeof v!=="string"||(sc.enum&&!sc.enum.includes(v)))throw Error("synthesis_compact_value");
+    }
+  };
+  check(raw,ORACLE_V03_COMPACT_SYNTHESIS_SCHEMA,"synthesis");
+  const nonempty=x=>!!x.trim(),index=oracleV03EvidenceIndex(knowledge);
+  const pending=new Map(research.claims.filter(c=>c.significance==="essential").map(c=>[c.id,c]));
+  const gapsPending=new Set(research.gaps.map(g=>g.id));
+  const claims=[],gaps=[],coverage=[],issues=[],seen=new Set(),used=new Set();
+  function uniqueText(text){
+    const key=oracleV03Normalize(text).toLowerCase();
+    if(!key||seen.has(key))throw Error("synthesis_duplicate_or_empty_text");
+    seen.add(key);
+  }
+  function basis(ids){
+    if(new Set(ids).size!==ids.length)throw Error("synthesis_duplicate_basis");
+    if(ids.some(id=>!index.get(id)?.text.trim()))throw Error("assessment_unknown_basis");
+  }
+  function takeClaim(id){
+    const c=pending.get(id);
+    if(!c)throw Error("synthesis_invalid_coverage");
+    pending.delete(id);
+    return c;
+  }
+  function takeGap(id){
+    if(!gapsPending.delete(id))throw Error("synthesis_invalid_gap_ref");
+  }
+  for(const [i,row] of raw.statements.entries()){
+    point?.("statements["+i+"]",row);
+    const {text,operation,claim_id,kind,evidence_ids,reason}=row;
+    uniqueText(text);
+    let origin=kind,ids=evidence_ids,issue_index=0;
+    if(operation==="include"){
+      const c=takeClaim(claim_id);
+      if(kind!=="inherit"||evidence_ids.length||reason!=="")throw Error("synthesis_changed_basis");
+      origin=c.kind;ids=c.evidence_ids;
+    }else{
+      if(kind==="inherit"||!nonempty(reason))throw Error("synthesis_unexplained_change");
+      if(operation==="revise")takeClaim(claim_id);
+      else if(claim_id!=="")throw Error("synthesis_invalid_coverage");
+      issues.push(reason);issue_index=issues.length;
+    }
+    basis(ids);
+    claims.push({statement:text,kind:origin,evidence_ids:ids});ids.forEach(id=>used.add(id));
+    if(operation!=="add")coverage.push({claim_id,status:operation==="include"?"included":"revised",claim_index:claims.length,issue_index,gap_index:0});
+  }
+  for(const [i,g] of raw.gaps.entries()){
+    point?.("gaps["+i+"]");
+    uniqueText(g.text);gaps.push(g.text);issues.push(g.text);
+    for(const id of g.research_gap_ids)takeGap(id);
+    for(const id of g.excluded_claim_ids){
+      takeClaim(id);
+      coverage.push({claim_id:id,status:"excluded",claim_index:0,issue_index:issues.length,gap_index:gaps.length});
+    }
+  }
+  for(const [i,g] of raw.resolved_gaps.entries()){
+    point?.("resolved_gaps["+i+"]");
+    takeGap(g.gap_id);basis(g.evidence_ids);
+    if(!nonempty(g.reason)||!g.evidence_ids.length||g.evidence_ids.some(id=>!used.has(id)))throw Error("synthesis_unproven_gap_resolution");
+    issues.push(g.reason);
+  }
+  if(pending.size)throw Error("synthesis_missing_coverage");
+  if(gapsPending.size)throw Error("synthesis_unresolved_gap");
+  const decision=gaps.length?"limit":issues.length?"correct":"accept";
+  return {decision,issues,coverage,review_decisions:raw.review_decisions,strategic_cards:raw.strategic_cards,related_questions:raw.related_questions,
+    result:{answer:[...claims.map(c=>c.statement),...gaps].join("\n\n"),understanding:gaps.length?"limited":"sufficient",
+      assessment:{subject:research.subject,claims,gaps},sources:raw.sources,further_reading:raw.further_reading}};
+}
+
+async function oracleV03SynthesizeResearch(input,session,model,extra,progress,fault,research,compact=false){
   const {knowledge,trace}=session;
   const context=phase=>({input,...session.navigation?.(phase,true),
     knowledge:oracleV03ModelEvidence(knowledge),allowed_reference_ids:oracleV03ReferenceIds(knowledge)});
@@ -1954,7 +2063,25 @@ async function oracleV03SynthesizeResearch(input,session,model,extra,progress,fa
   progress.phase("synthesis");
   fault?.mark("synthesis_model");
   let output,checked;
-  try{
+  if(compact){
+    const payload={...context("synthesis"),research,research_review};
+    const options={schemaName:"oracle_v03_synthesis_compact"};
+    try{
+      output=await model("synthesis",ORACLE_V03_COMPACT_SYNTHESIS_TASK,payload,ORACLE_V03_COMPACT_SYNTHESIS_SCHEMA,session,options);
+    }catch(e){
+      // A single existing output-limit retry, never a new retry for a content error.
+      if(e?.message!=="synthesis_incomplete"||e.incomplete_reason!=="max_output_tokens")throw e;
+      if(trace)extra.synthesis_repair={code:"synthesis_incomplete",incomplete_reason:"max_output_tokens",status:"attempted"};
+      fault.mark("synthesis_repair_model");
+      output=await model("synthesis",ORACLE_V03_COMPACT_SYNTHESIS_TASK+"\nПопередня генерація перервана. Поверни завершений компактний результат без повторів, не втрачаючи необхідних положень.",
+        {...context("synthesis"),research,research_review},ORACLE_V03_COMPACT_SYNTHESIS_SCHEMA,session,{...options,allowRetrieval:false,maxOutputTokens:12000});
+    }
+    progress.phase("validation");
+    fault.mark("synthesis_validation");
+    const adapted=oracleV03AdaptCompactSynthesis(output,research,knowledge,fault.point);
+    checked=oracleV03ValidateSynthesis(adapted,research,knowledge,research_review,fault.point);
+    if(trace&&extra.synthesis_repair)extra.synthesis_repair.status="validated";
+  }else try{
     output=await model("synthesis",ORACLE_V03_SYNTHESIS_TASK,
       {...context("synthesis"),research,research_review},ORACLE_V03_SYNTHESIS_SCHEMA,session);
     progress.phase("validation");
@@ -2078,7 +2205,7 @@ async function oracleV03ProcedureCycle(env,input,services={}){
     const model=services.model||oracleV03MakeModel(env,calls,services.fetcher||fetch,config);
     progress.phase("research");
     const run=services.legacyResearch===true?oracleV03ResearchAndAnswer:oracleV03CompactResearchAndAnswer;
-    const controlled=await run(normalized,session,model,extra,progress,fault);
+    const controlled=await run(normalized,session,model,extra,progress,fault,services.legacySynthesis===true);
     fault?.mark("publication");
     session.updateLinkTrace?.();
     return {ok:true,...oracleV03ResolveReferences(controlled.result,config),...controlled.navigation,limitations:controlled.result.assessment.gaps,control:{decision:controlled.decision,issues:controlled.issues},diagnostics:{...extra,timing:progress.timings(calls),configuration:config?.revisions||null,calls,knowledge:{query_count:knowledge.query_count,full_ids:knowledge.materials.map(x=>x.id),excerpt_count:knowledge.excerpts.length,unknown_ids:knowledge.unknown_ids,omitted_materials:knowledge.omitted_materials,material_sizes:knowledge.material_sizes,access_log:knowledge.access_log,limitations:knowledge.limitations,capacity:session.capacity()},duration_ms:Date.now()-started}};
@@ -3959,7 +4086,7 @@ async function oracleV03RegressionSmoke(){
   return {ok:checks.every(c=>c.passed),passed:checks.filter(c=>c.passed).length,total:checks.length,checks};
 }
 
-// Exercise the actual compact default, not the legacy regression harness.
+// K-07.1 baseline: compact research with the original synthesis contract.
 async function oracleV03CompactSmoke(){
   const checks=[];
   const test=async(name,fn)=>{try{checks.push({name,passed:await fn()===true})}catch(e){checks.push({name,passed:false,error:String(e.message||e)})}};
@@ -3980,7 +4107,7 @@ async function oracleV03CompactSmoke(){
       return {ok:true,status:200,json:async()=>({status:"completed",output:[item]})};
     };
     const result=await oracleV03ProcedureCycle({OPENAI_API_KEY:"synthetic"},{question:"МС-022",history:[{role:"user",content:"Попереднє питання"}]},
-      {retrieval,fetcher,config,diagnostics});
+      {retrieval,fetcher,config,diagnostics,legacySynthesis:true});
     return {result,bodies};
   }
   await test("default_compact_independent_synthesis",async()=>{
@@ -4052,8 +4179,114 @@ async function oracleV03CompactSmoke(){
   return {ok:checks.every(c=>c.passed),passed:checks.filter(c=>c.passed).length,total:checks.length,checks};
 }
 
+async function oracleV03CompactSynthesisSmoke(){
+  const checks=[];
+  const test=async(name,fn)=>{try{checks.push({name,passed:await fn()===true})}catch(e){checks.push({name,passed:false,error:String(e.message||e)})}};
+  const statement="Екологічний каркас визначає вихідні умови проектування.";
+  const config=oracleV03FixtureConfig();
+  const retrieval={lookup:id=>config.catalog.get(id),semantic:async()=>({hits:[{material_id:"МС-022",file_id:config.catalog.get("МС-022").file_id,text:statement}]}),address:async id=>({material_id:id,title:"Тест",text:statement})};
+  const research=()=>({subject:"Екологічний каркас",findings:[{statement,kind:"author",evidence_ids:["F1-1"]}],gaps:[]});
+  const final=()=>({statements:[{text:statement,operation:"include",claim_id:"C1",kind:"inherit",evidence_ids:[],reason:""}],gaps:[],resolved_gaps:[],
+    sources:[{id:"МС-022",aspect:"Вихідні умови",evidence:"F1-1"}],further_reading:[],review_decisions:[],
+    strategic_cards:{principles:"",consequences:""},related_questions:[]});
+  async function run(steps=[research(),final()],diagnostics=true){
+    const bodies=[];
+    const fetcher=async(url,init)=>{
+      const step=steps[bodies.length];bodies.push(JSON.parse(init.body));
+      if(!step)throw Error("unexpected_model_call");
+      if(step.incomplete)return {ok:true,status:200,json:async()=>({status:"incomplete",incomplete_details:{reason:step.incomplete},output:[]})};
+      const item=step.type==="function_call"?step:{type:"message",role:"assistant",content:[{type:"output_text",text:JSON.stringify(step)}]};
+      return {ok:true,status:200,json:async()=>({status:"completed",output:[item]})};
+    };
+    const r=await oracleV03ProcedureCycle({OPENAI_API_KEY:"synthetic"},{question:"МС-022",history:[{role:"user",content:"Попереднє питання"}]},
+      {retrieval,fetcher,config,diagnostics});
+    return {r,bodies};
+  }
+  await test("compact_default_single_statement_inherited_basis",async()=>{
+    const {r,bodies}=await run();
+    const s=r.diagnostics.sufficiency.synthesis;
+    return r.ok&&r.answer===statement&&r.control.decision==="accept"&&bodies.length===2&&
+      bodies[0].text.format.name==="oracle_v03_research_compact"&&bodies[1].text.format.name==="oracle_v03_synthesis_compact"&&
+      !Object.hasOwn(bodies[1].text.format.schema.properties,"result")&&!Object.hasOwn(bodies[1].text.format.schema.properties,"coverage")&&
+      s.assessment.claims[0].kind==="author"&&s.assessment.claims[0].statement===statement&&s.assessment.claims[0].evidence_ids.join()==="F1-1"&&
+      s.coverage[0].status==="included"&&s.coverage[0].removed_evidence_ids.length===0;
+  });
+  const gapText="Межі не встановлено.";
+  const withGap=()=>{const v=research();v.gaps=[{issue:gapText,reading_goal:"Встановити межі"}];return v};
+  for(const [name,mutate,code] of [
+    ["hidden_answer",x=>x.answer=statement,"synthesis_compact_shape"],
+    ["missing_field",x=>delete x.resolved_gaps,"synthesis_compact_shape"],
+    ["unexpected_nested",x=>x.statements[0].answer=statement,"synthesis_compact_shape"],
+    ["invalid_operation",x=>x.statements[0].operation="ignore","synthesis_compact_value"],
+    ["missing_coverage",x=>x.statements=[],"synthesis_missing_coverage"],
+    ["unknown_claim",x=>x.statements[0].claim_id="C99","synthesis_invalid_coverage"],
+    ["include_changes_status",x=>x.statements[0].kind="external","synthesis_changed_basis"],
+    ["include_changes_basis",x=>x.statements[0].evidence_ids=["F99-1"],"synthesis_changed_basis"],
+    ["include_with_reason",x=>x.statements[0].reason="зміна","synthesis_changed_basis"],
+    ["blank_text",x=>x.statements[0].text=" ","synthesis_duplicate_or_empty_text"],
+    ["revision_without_reason",x=>Object.assign(x.statements[0],{operation:"revise",kind:"author",evidence_ids:["F1-1"]}),"synthesis_unexplained_change"],
+    ["revision_without_basis",x=>Object.assign(x.statements[0],{operation:"revise",kind:"author",reason:"Виправлено"}),"assessment_missing_basis"],
+    ["revision_unknown_basis",x=>Object.assign(x.statements[0],{operation:"revise",kind:"author",reason:"Виправлено",evidence_ids:["F99-1"]}),"assessment_unknown_basis"],
+    ["revision_duplicate_basis",x=>Object.assign(x.statements[0],{operation:"revise",kind:"author",reason:"Виправлено",evidence_ids:["F1-1","F1-1"]}),"synthesis_duplicate_basis"],
+    ["external_attribution",x=>Object.assign(x.statements[0],{operation:"revise",kind:"external",reason:"Виправлено",evidence_ids:["F1-1"]}),"assessment_external_attribution"],
+    ["duplicate_claim",x=>x.statements.push({...x.statements[0],text:"Інший текст."}),"synthesis_invalid_coverage"],
+    ["duplicate_text",x=>x.gaps.push({text:statement,excluded_claim_ids:[],research_gap_ids:[]}),"synthesis_duplicate_or_empty_text"],
+    ["unknown_gap",x=>x.gaps.push({text:gapText,excluded_claim_ids:[],research_gap_ids:["G99"]}),"synthesis_invalid_gap_ref"],
+    ["invented_source",x=>x.sources[0].evidence="F99-1","reference_evidence_mismatch"],
+    ["invented_review",x=>x.review_decisions.push({evidence_id:"F1-1",status:"used",reason:""}),"synthesis_invalid_review"],
+    ["model_link",x=>x.statements[0].text=statement+" https://example.com","model_generated_link"]
+  ])await test("compact_synthesis_rejects_"+name,async()=>{
+    const f=final();mutate(f);
+    const {r,bodies}=await run([research(),f]);
+    return !r.ok&&r.error===code&&bodies.length===2&&r.answer!==f.statements[0]?.text&&r.diagnostics.failure.step==="synthesis_validation";
+  });
+  await test("compact_revision_preserves_verified_status",async()=>{
+    const f=final();Object.assign(f.statements[0],{operation:"revise",kind:"deduction",reason:"Позначено похідний статус.",evidence_ids:["F1-1"]});
+    const {r}=await run([research(),f]);return r.ok&&r.control.decision==="correct"&&r.diagnostics.sufficiency.synthesis.assessment.claims[0].kind==="deduction";
+  });
+  await test("compact_addition_requires_reason_and_basis",async()=>{
+    const f=final();const text="Суміжне необхідне положення.";
+    f.statements.push({text,operation:"add",claim_id:"",kind:"author",reason:"Доповнено запит.",evidence_ids:["F1-1"]});
+    const {r}=await run([research(),f]);return r.ok&&r.control.decision==="correct"&&r.answer===statement+"\n\n"+text;
+  });
+  await test("compact_research_gap_cannot_disappear",async()=>{
+    const {r}=await run([withGap(),final()]);return !r.ok&&r.error==="synthesis_unresolved_gap";
+  });
+  await test("compact_explicit_gap_visible_and_limited",async()=>{
+    const f=final();f.gaps=[{text:gapText,excluded_claim_ids:[],research_gap_ids:["G1"]}];
+    const {r}=await run([withGap(),f]);return r.ok&&r.understanding==="limited"&&r.answer.endsWith(gapText)&&r.limitations[0]===gapText;
+  });
+  await test("compact_exclusion_is_visible",async()=>{
+    const f=final();f.statements=[];f.gaps=[{text:gapText,excluded_claim_ids:["C1"],research_gap_ids:[]}];f.sources=[];
+    const {r}=await run([research(),f]);return r.ok&&r.understanding==="limited"&&r.answer===gapText&&r.diagnostics.sufficiency.synthesis.coverage[0].status==="excluded";
+  });
+  await test("compact_gap_resolution_must_cite_final_evidence",async()=>{
+    const f=final();f.resolved_gaps=[{gap_id:"G1",reason:"Уточнено за джерелом.",evidence_ids:[]}];
+    const {r}=await run([withGap(),f]);return !r.ok&&r.error==="synthesis_unproven_gap_resolution";
+  });
+  await test("compact_gap_resolution_reports_reason",async()=>{
+    const f=final();f.resolved_gaps=[{gap_id:"G1",reason:"Уточнено за джерелом.",evidence_ids:["F1-1"]}];
+    const {r}=await run([withGap(),f]);return r.ok&&r.control.decision==="correct"&&r.control.issues.includes("Уточнено за джерелом.");
+  });
+  await test("compact_gap_cannot_be_resolved_twice",async()=>{
+    const f=final();f.gaps=[{text:gapText,excluded_claim_ids:[],research_gap_ids:["G1"]}];f.resolved_gaps=[{gap_id:"G1",reason:"Уточнено.",evidence_ids:["F1-1"]}];
+    const {r}=await run([withGap(),f]);return !r.ok&&r.error==="synthesis_invalid_gap_ref";
+  });
+  await test("compact_output_limit_only_one_retry",async()=>{
+    const {r,bodies}=await run([research(),{incomplete:"max_output_tokens"},final()]);
+    return r.ok&&bodies.length===3&&bodies[2].text.format.name==="oracle_v03_synthesis_compact"&&bodies[2].tool_choice==="none"&&r.diagnostics.synthesis_repair.status==="validated";
+  });
+  await test("compact_content_filter_no_retry",async()=>{
+    const {r,bodies}=await run([research(),{incomplete:"content_filter"}]);return !r.ok&&r.error==="synthesis_incomplete"&&bodies.length===2;
+  });
+  await test("compact_observability_does_not_change_requests",async()=>{
+    const a=await run(),b=await run([research(),final()],false);return a.r.ok&&b.r.ok&&JSON.stringify(a.bodies)===JSON.stringify(b.bodies)&&!b.r.diagnostics.sufficiency;
+  });
+  return {ok:checks.every(c=>c.passed),passed:checks.filter(c=>c.passed).length,total:checks.length,checks};
+}
+
 async function oracleV03AllSmoke(){
-  const suites=[["procedures",oracleV03ProcedureSmoke],["integration",oracleV03IntegrationSmoke],["materials",oracleV03MaterialSmoke],["continuity",oracleV03ContinuitySmoke],["configuration",oracleV03ConfigSmoke],["routing",oracleV03RoutingSmoke],["regression",oracleV03RegressionSmoke],["compact",oracleV03CompactSmoke]];
+  const suites=[["procedures",oracleV03ProcedureSmoke],["integration",oracleV03IntegrationSmoke],["materials",oracleV03MaterialSmoke],["continuity",oracleV03ContinuitySmoke],["configuration",oracleV03ConfigSmoke],["routing",oracleV03RoutingSmoke],["regression",oracleV03RegressionSmoke],["compact",oracleV03CompactSmoke],["compact_synthesis",oracleV03CompactSynthesisSmoke]];
   const groups=[];
   for(const [name,run] of suites){const result=await run();groups.push({name,...result});}
   return {ok:groups.every(g=>g.ok),passed:groups.reduce((n,g)=>n+g.passed,0),total:groups.reduce((n,g)=>n+g.total,0),groups:groups.map(g=>({name:g.name,ok:g.ok,passed:g.passed,total:g.total,failed_checks:g.checks.filter(c=>!c.passed)}))};
