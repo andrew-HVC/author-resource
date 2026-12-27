@@ -1561,7 +1561,7 @@ const ORACLE_V03_RESEARCH_TASK=[
 // K-06.6. Indices are one-based. The final statement doubles as the exact
 // answer excerpt, so the model need not emit a third copy of the same text.
 const ORACLE_V03_PROTECTION_RULES=[
-  "У result.assessment.claims кожен statement — короткий дослівний змістовий фрагмент остаточного answer. Збережи в ньому істотні характеристики, умови та межі. Формулювання research можна перефразувати. Для різних визначальних положень виділи різні фрагменти, навіть у межах одного речення.",
+  "У result.assessment.claims кожен statement — короткий дослівний змістовий фрагмент остаточного answer. Скопіюй його з answer без заміни жодної літери, розділового знака, пробілу чи символу Markdown всередині фрагмента; перевір буквальний збіг і межі слів. Не складай окремий переказ у statement. Збережи істотні характеристики, умови та межі. Формулювання research можна перефразувати. Для різних визначальних положень виділи різні фрагменти, навіть у межах одного речення.",
   "У coverage відобрази кожне essential рівно один раз. Усі індекси рахуй від 1. Для included вкажи claim_index у result.assessment.claims, збережи kind і всі опорні evidence_ids, issue_index=0, gap_index=0.",
   "Для зміни змісту, походження або вилучення опорного блока використовуй revised з claim_index виправленого твердження і gap_index=0. Для revised та excluded вкажи issue_index конкретної причини в issues. Обґрунтуй зміну за матеріалами, звір усі залежні ланки. Стислість не виправдовує вилучення ознаки.",
   "Якщо визначальне положення не вдалося перевірити або замінити коректним, обмеж висновок. Для excluded потрібні decision=limit, claim_index=0 і gap_index відповідного обмеження у result.assessment.gaps. Кожну прогалину сформулюй дослівно так, як її пояснено в answer. Хибну передумову можна виправити через revised.",
@@ -1586,7 +1586,7 @@ function oracleV03LossReview(research,coverage){
   return changes;
 }
 
-function oracleV03ProtectClaims(output,research,review){
+function oracleV03ProtectClaims(output,research,review,point){
   const {decision,issues,result,coverage,review_decisions}=output;
   const {claims,gaps}=result.assessment;
   const pending=new Map(research.claims.filter(c=>c.significance==="essential").map(c=>[c.id,c]));
@@ -1603,11 +1603,18 @@ function oracleV03ProtectClaims(output,research,review){
     }
     return false;
   };
-  for(const c of claims){
-    if(!visible(c.statement))throw Error("synthesis_invalid_excerpt");
+  const claim_indexes=[],gap_indexes=[];
+  for(const [i,c] of claims.entries()){
+    if(!visible(c.statement))claim_indexes.push(i+1);
     for(const id of c.evidence_ids)used.add(id);
   }
-  if(gaps.some(g=>!visible(g)))throw Error("synthesis_hidden_gap");
+  for(const [i,g] of gaps.entries())if(!visible(g))gap_indexes.push(i+1);
+  if(claim_indexes.length||gap_indexes.length){
+    const code=claim_indexes.length?"synthesis_invalid_excerpt":"synthesis_hidden_gap";
+    if(claim_indexes.length){const i=claim_indexes[0]-1;point?.("claims["+i+"].statement",claims[i])}
+    else point?.("gaps["+(gap_indexes[0]-1)+"]");
+    const e=Error(code);e.synthesis_excerpt_failures={claim_indexes,gap_indexes};throw e;
+  }
   if(!Array.isArray(coverage))throw Error("synthesis_missing_coverage");
   for(const row of coverage){
     const original=pending.get(row?.claim_id);
@@ -1708,7 +1715,7 @@ const ORACLE_V03_SYNTHESIS_TASK=[
   ORACLE_V03_FOLLOWUP_RULES
 ].join("\n");
 
-function oracleV03ValidateSynthesis(output,research,knowledge,review){
+function oracleV03ValidateSynthesis(output,research,knowledge,review,point){
   const {decision,issues,result}=output||{};
   if(!["accept","correct","limit"].includes(decision)||!Array.isArray(issues)||
      issues.some(x=>typeof x!=="string"||!x.trim()))throw Error("synthesis_invalid_decision");
@@ -1716,7 +1723,7 @@ function oracleV03ValidateSynthesis(output,research,knowledge,review){
   oracleV03ValidateAnswer(result,knowledge);
   if((decision==="limit")!==(result.understanding==="limited"))throw Error("synthesis_limit_mismatch");
   if(decision==="accept"&&research.understanding!=="sufficient")throw Error("synthesis_unresolved_gap");
-  const coverage=oracleV03ProtectClaims(output,research,review);
+  const coverage=oracleV03ProtectClaims(output,research,review,point);
   if(result.understanding==="sufficient"&&!result.assessment.claims.length)
     throw Error("synthesis_empty_assessment");
   return {...output,coverage};
@@ -1828,7 +1835,26 @@ async function oracleV03ResearchAndAnswer(input,session,model,extra,progress,fau
     {...context("synthesis"),research,research_review},ORACLE_V03_SYNTHESIS_SCHEMA,session);
   progress.phase("validation");
   fault?.mark("synthesis_validation");
-  const checked=oracleV03ValidateSynthesis(output,research,knowledge,research_review);
+  let checked;
+  try{checked=oracleV03ValidateSynthesis(output,research,knowledge,research_review,fault.point)}
+  catch(e){
+    if(!["synthesis_invalid_excerpt","synthesis_hidden_gap"].includes(e?.message))throw e;
+    const {code,path,detail,synthesis_excerpt_failures}=fault.report(e,[]);
+    const failure={code,path,detail,synthesis_excerpt_failures};
+    if(trace)extra.synthesis_repair={...failure,status:"attempted"};
+    progress.phase("synthesis");
+    fault.mark("synthesis_repair_model");
+    const repaired=await model("synthesis",ORACLE_V03_SYNTHESIS_TASK+"\n"+
+      "Одноразове коригування за вже перевіреним research: previous_synthesis — неперевірений результат. "+
+      "validation_error.synthesis_excerpt_failures містить усі індекси claim_indexes та gap_indexes (від 1), яких не знайдено дослівно в result.answer. "+
+      "Звір кожен statement і кожну прогалину з остаточним текстом. Якщо зміст уже є, скопіюй точний фрагмент разом із його внутрішньою розміткою та пунктуацією. Якщо істотне положення або обмеження відсутнє, віднови його за research і доказами у тексті; не приховуй прогалини, не замінюй положення іншим лише для збігу символів. "+
+      "Поверни всю synthesis за тією самою схемою; перевір усі coverage, evidence_ids, статуси тверджень, review_decisions і посилання. Не змінюй предмет запиту та не вилучай необхідних положень.",
+      {...context("synthesis"),research,research_review,previous_synthesis:output,validation_error:failure},ORACLE_V03_SYNTHESIS_SCHEMA,session,{allowRetrieval:false});
+    progress.phase("validation");
+    fault.mark("synthesis_validation");
+    checked=oracleV03ValidateSynthesis(repaired,research,knowledge,research_review,fault.point);
+    if(trace)extra.synthesis_repair.status="validated";
+  }
   fault?.mark("followups");
   const navigation=oracleV03Followups(input,checked);
   if(trace){
@@ -1897,6 +1923,11 @@ function oracleV03FailureLocation(){
       const valid=n=>Number.isSafeInteger(n)&&n>=0;
       result.term_form_failures=e.term_form_failures.filter(r=>valid(r?.term_index)&&Array.isArray(r.form_indexes))
         .slice(0,64).map(r=>({term_index:r.term_index,form_indexes:r.form_indexes.filter(valid).slice(0,64)}));
+    }
+    if(["synthesis_invalid_excerpt","synthesis_hidden_gap"].includes(code)&&e?.synthesis_excerpt_failures){
+      const valid=n=>Number.isSafeInteger(n)&&n>0;
+      const indexes=k=>Array.isArray(e.synthesis_excerpt_failures[k])?e.synthesis_excerpt_failures[k].filter(valid).slice(0,64):[];
+      result.synthesis_excerpt_failures={claim_indexes:indexes("claim_indexes"),gap_indexes:indexes("gap_indexes")};
     }
     return result;
   }
@@ -2439,6 +2470,48 @@ async function oracleV03ProcedureSmoke(){
       return f.code==="research_nonessential_link"&&f.path==="aspects[0].transition"&&
         f.detail.from==="C1"&&f.detail.to==="C2"&&f.detail.claim_ids[0]==="C3";
     }
+  });
+  await test("synthesis_excerpt_repair_with_exact_locations",async()=>{
+    const bad=synthesisFixture();
+    bad.result.assessment.claims[0].statement="Не засвідчений фрагмент";
+    bad.result.assessment.claims.push({...bad.result.assessment.claims[0],statement:"Інша відсутня фраза"});
+    const {result,bodies}=await traceRunForPair([researchFixture(),bad,synthesisFixture()]);
+    const ctx=JSON.parse(bodies[2].input[0].content);
+    return result.ok&&bodies.length===3&&bodies[2].tool_choice==="none"&&
+      ctx.validation_error.code==="synthesis_invalid_excerpt"&&ctx.validation_error.path==="claims[0].statement"&&
+      ctx.validation_error.synthesis_excerpt_failures.claim_indexes.join()==="1,2"&&
+      JSON.stringify(ctx.previous_synthesis)===JSON.stringify(bad)&&result.diagnostics.synthesis_repair.status==="validated";
+  });
+  await test("synthesis_hidden_gap_repair",async()=>{
+    const bad=synthesisFixture(),fixed=synthesisFixture();
+    for(const x of [bad,fixed]){
+      x.decision="limit";x.issues=["Потрібне уточнення"];
+      x.result.understanding="limited";x.result.assessment.gaps=["Немає даних про іншу ознаку."];
+    }
+    fixed.result.answer+=" "+fixed.result.assessment.gaps[0];
+    const {result,bodies}=await traceRunForPair([researchFixture(),bad,fixed]);
+    const ctx=JSON.parse(bodies[2].input[0].content);
+    return result.ok&&result.understanding==="limited"&&bodies.length===3&&
+      ctx.validation_error.code==="synthesis_hidden_gap"&&ctx.validation_error.synthesis_excerpt_failures.gap_indexes.join()==="1"&&
+      result.answer.includes(fixed.result.assessment.gaps[0]);
+  });
+  await test("synthesis_excerpt_repair_exhausted",async()=>{
+    const bad=synthesisFixture();bad.result.assessment.claims[0].statement="відпов";
+    const {result,bodies}=await traceRunForPair([researchFixture(),bad,bad]);
+    return !result.ok&&bodies.length===3&&result.error==="synthesis_invalid_excerpt"&&
+      result.diagnostics.synthesis_repair.status==="attempted"&&!JSON.stringify(result).includes('"statement":"відпов"');
+  });
+  await test("synthesis_excerpt_repair_checks_all_coverage",async()=>{
+    const bad=synthesisFixture();bad.result.assessment.claims[0].statement="Сторонній текст";
+    const fixed=synthesisFixture();fixed.coverage=[];
+    const {result,bodies}=await traceRunForPair([researchFixture(),bad,fixed]);
+    return !result.ok&&bodies.length===3&&result.error==="synthesis_missing_coverage";
+  });
+  await test("synthesis_repair_retrieval_disabled",async()=>{
+    const bad=synthesisFixture();bad.result.assessment.claims[0].statement="Сторонній текст";
+    const {result,bodies}=await traceRunForPair([researchFixture(),bad,
+      {type:"function_call",name:"read_material",call_id:"synthesis_repair_forbidden",arguments:JSON.stringify({id:"МС-029"})}]);
+    return !result.ok&&bodies.length===3&&result.error==="unexpected_retrieval_tool_calls"&&bodies[2].tool_choice==="none";
   });
   await test("research_repair_full_validation_unchanged",async()=>{
     const bad=invalidTerm(),fixed=researchFixture();fixed.claims[0].evidence_ids=["F99-1"];
@@ -3541,7 +3614,7 @@ async function oracleV03RegressionSmoke(){
   const history=[{role:"user",content:"Перша репліка"},{role:"assistant",content:"Попереднє уточнення."}];
   const evidence={id:"МС-022",text:statement,title:"Приклад"};
   const knowledge={materials:[evidence],excerpts:[]};
-  async function exercise({q=question,stream=false,diagnostics=false,change=()=>{},repeatInvalid=false}={}){
+  async function exercise({q=question,stream=false,diagnostics=false,change=()=>{},repeatInvalid=false,repeatSynthesis=false}={}){
     const requests=[],reads=[];
     const config=oracleV03FixtureConfig();
     const retrieval={lookup:id=>config.catalog.get(id),address:async id=>{
@@ -3563,7 +3636,7 @@ async function oracleV03RegressionSmoke(){
     change(research,answer);
     const tool=(name,args)=>({type:"function_call",name,call_id:"test_"+name,arguments:JSON.stringify(args)});
     const steps=[tool("search_corpus",{query:"Ознака"}),tool("read_material",{id:evidence.id}),research,...(repeatInvalid?[research]:[]),
-      tool("read_materials",{ids:["МС-029",evidence.id]}),answer];
+      tool("read_materials",{ids:["МС-029",evidence.id]}),answer,...(repeatSynthesis?[answer]:[])];
     const fetcher=async(url,init)=>{
       const step=steps[requests.length];requests.push(JSON.parse(init.body));
       if(!step)throw Error("extra_model_call");
@@ -3621,10 +3694,10 @@ async function oracleV03RegressionSmoke(){
     },4],
     ["unsupported_reference",(r,x)=>x.result.sources[0].evidence="F2-1",5],
     ["removed_basis",(r,x)=>x.result.assessment.claims[0].evidence_ids=["F2-1"],5],
-    ["missing_statement",(r,x)=>x.result.assessment.claims[0].statement="Інша ознака",5],
+    ["missing_statement",(r,x)=>x.result.assessment.claims[0].statement="Інша ознака",6],
     ["lost_core",(r,x)=>x.coverage=[],5]
   ])await test("no_publication_"+name,async()=>{
-    const x=await exercise({stream:true,change,repeatInvalid:name==="condition_as_cause"});
+    const x=await exercise({stream:true,change,repeatInvalid:name==="condition_as_cause",repeatSynthesis:name==="missing_statement"});
     return x.data.ok===false&&x.requests.length===expected&&!Object.hasOwn(x.data,"answer")&&!x.data.strategic_cards;
   });
   for(const stream of [false,true])await test("diagnostic_failure_"+(stream?"stream":"json"),async()=>{
