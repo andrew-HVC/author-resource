@@ -2251,42 +2251,51 @@ async function oracleV03SynthesizeResearch(input,session,model,extra,progress,fa
       const adapted=oracleV03AdaptCompactSynthesis(raw,research,knowledge,fault.point,research_review);
       return oracleV03ValidateSynthesis(adapted,research,knowledge,research_review,fault.point);
     };
+    const repairReferences=async(raw,e)=>{
+      if(e?.message!=="reference_evidence_mismatch")throw e;
+      const plan=oracleV03ReferenceRepairPlan(raw,knowledge);
+      if(!plan)throw e;
+      const failure={code:e.message,path:fault.report(e,[]).path,reference_detail:e.reference_detail,
+        targets:plan.targets.map(({collection,position,id,reason})=>({collection,position,id,reason}))};
+      const repair={...failure,status:"attempted"};
+      if(trace){extra.synthesis_reference_repair=repair;if(!extra.synthesis_repair)extra.synthesis_repair=repair;}
+      progress.phase("synthesis");
+      fault.mark("synthesis_reference_repair_model");
+      const patch=await model("synthesis",
+        "Локальна перевірка доказових посилань. Попередній синтез не пройшов контроль відповідності ID блока матеріалу. Для кожного reference_targets обери лише конкретний блок з candidates, дослівний текст якого підтверджує незмінний aspect у контексті відповіді. Не змінюй ID матеріалу, aspect, твердження, статуси, межі, порядок або інші поля. Не обирай блок лише за належністю до матеріалу. Якщо жоден кандидат не підтверджує аспект, поверни порожній рядок для відповідного ключа: відповідь буде відхилено. Поверни лише відповідність ключів і точних ID блоків за схемою. Не шукай нових матеріалів.",
+        {...context("synthesis"),research,previous_synthesis:raw,reference_targets:plan.targets},plan.schema,session,
+        {schemaName:"oracle_v03_synthesis_reference_patch",allowRetrieval:false});
+      fault.mark("synthesis_reference_repair_apply");
+      const checked=validate(oracleV03ApplyReferenceRepair(raw,patch,plan,fault.point));
+      repair.status="validated";
+      return checked;
+    };
     try{
       output=await model("synthesis",ORACLE_V03_COMPACT_SYNTHESIS_TASK,payload,schema,session,options);
       checked=validate(output);
     }catch(e){
-      // One shared retry budget: truncation, review mismatch or reference-only patch.
+      // At most one full synthesis retry, plus at most one separate reference-only patch.
+      // Neither repair invokes itself or the full retry again.
       const tokenLimit=e?.message==="synthesis_incomplete"&&e.incomplete_reason==="max_output_tokens";
       const reviewMismatch=e?.message==="synthesis_review_unused_marked_used";
       const referencePlan=e?.message==="reference_evidence_mismatch"?oracleV03ReferenceRepairPlan(output,knowledge):null;
       if(!tokenLimit&&!reviewMismatch&&!referencePlan)throw e;
       if(referencePlan){
-        const failure={code:e.message,path:fault.report(e,[]).path,reference_detail:e.reference_detail,
-          targets:referencePlan.targets.map(({collection,position,id,reason})=>({collection,position,id,reason}))};
+        checked=await repairReferences(output,e);
+      }else{
+        const failure=tokenLimit?{code:"synthesis_incomplete",incomplete_reason:"max_output_tokens"}:
+          {code:e.message,review_unused_evidence_ids:e.review_unused_evidence_ids};
         if(trace)extra.synthesis_repair={...failure,status:"attempted"};
         progress.phase("synthesis");
-        fault.mark("synthesis_reference_repair_model");
-        const patch=await model("synthesis",
-          "Локальна перевірка доказових посилань. Попередній синтез не пройшов контроль відповідності ID блока матеріалу. Для кожного reference_targets обери лише конкретний блок з candidates, дослівний текст якого підтверджує незмінний aspect у контексті відповіді. Не змінюй ID матеріалу, aspect, твердження, статуси, межі, порядок або інші поля. Не обирай блок лише за належністю до матеріалу. Якщо жоден кандидат не підтверджує аспект, поверни порожній рядок для відповідного ключа: відповідь буде відхилено. Поверни лише відповідність ключів і точних ID блоків за схемою. Не шукай нових матеріалів.",
-          {...context("synthesis"),research,previous_synthesis:output,reference_targets:referencePlan.targets},referencePlan.schema,session,
-          {schemaName:"oracle_v03_synthesis_reference_patch",allowRetrieval:false});
-        fault.mark("synthesis_reference_repair_apply");
-        checked=validate(oracleV03ApplyReferenceRepair(output,patch,referencePlan,fault.point));
+        fault.mark("synthesis_repair_model");
+        const task=tokenLimit?
+          "Попередня генерація перервана. Поверни завершений компактний результат без повторів, не втрачаючи необхідних положень.":
+          "Попередній синтез не пройшов контроль: review_decisions позначає used блоки, яких немає у фактичних evidence_ids кінцевих тверджень (include успадковує evidence_ids з research). Перевір кожен зазначений блок за його текстом. Якщо він містить необхідне пропущене положення, обґрунтовано доповни або уточни твердження; якщо блок поза предметом чи дублює зміст, поясни це конкретною причиною outside або redundant; якщо потрібне положення не встановлено, познач реальну видиму прогалину через gap_index. Не додавай нерелевантних доказів і не змінюй статуси механічно. Посилання sources та further_reading самі по собі не означають used. Поверни повний результат за тією самою схемою, не втрачай необхідних положень та не приховуй прогалин.";
+        const repaired=await model("synthesis",ORACLE_V03_COMPACT_SYNTHESIS_TASK+"\n"+task,
+          {...context("synthesis"),research,research_review,...(tokenLimit?{}:{previous_synthesis:output,validation_error:failure})},
+          schema,session,{...options,allowRetrieval:false,...(tokenLimit?{maxOutputTokens:12000}:{})});
+        try{checked=validate(repaired)}catch(e){checked=await repairReferences(repaired,e)}
         if(trace)extra.synthesis_repair.status="validated";
-      }else{
-      const failure=tokenLimit?{code:"synthesis_incomplete",incomplete_reason:"max_output_tokens"}:
-        {code:e.message,review_unused_evidence_ids:e.review_unused_evidence_ids};
-      if(trace)extra.synthesis_repair={...failure,status:"attempted"};
-      progress.phase("synthesis");
-      fault.mark("synthesis_repair_model");
-      const task=tokenLimit?
-        "Попередня генерація перервана. Поверни завершений компактний результат без повторів, не втрачаючи необхідних положень.":
-        "Попередній синтез не пройшов контроль: review_decisions позначає used блоки, яких немає у фактичних evidence_ids кінцевих тверджень (include успадковує evidence_ids з research). Перевір кожен зазначений блок за його текстом. Якщо він містить необхідне пропущене положення, обґрунтовано доповни або уточни твердження; якщо блок поза предметом чи дублює зміст, поясни це конкретною причиною outside або redundant; якщо потрібне положення не встановлено, познач реальну видиму прогалину через gap_index. Не додавай нерелевантних доказів і не змінюй статуси механічно. Посилання sources та further_reading самі по собі не означають used. Поверни повний результат за тією самою схемою, не втрачай необхідних положень та не приховуй прогалин.";
-      const repaired=await model("synthesis",ORACLE_V03_COMPACT_SYNTHESIS_TASK+"\n"+task,
-        {...context("synthesis"),research,research_review,...(tokenLimit?{}:{previous_synthesis:output,validation_error:failure})},
-        schema,session,{...options,allowRetrieval:false,...(tokenLimit?{maxOutputTokens:12000}:{})});
-      checked=validate(repaired);
-      if(trace)extra.synthesis_repair.status="validated";
       }
     }
   }else try{
@@ -4483,10 +4492,15 @@ async function oracleV03CompactSynthesisSmoke(){
     const {r,bodies}=await run([research(),f,{sources_0:"F1-1"}]);
     return !r.ok&&r.error==="invalid_reference"&&bodies.length===3&&r.diagnostics.reference_detail.reason==="duplicate_id_in_collection";
   });
-  await test("compact_reference_patch_shared_budget_after_output_limit",async()=>{
+  await test("compact_reference_patch_after_output_limit",async()=>{
     const f=final();f.sources[0].evidence="F99-1";
-    const {r,bodies}=await run([research(),{incomplete:"max_output_tokens"},f]);
-    return !r.ok&&r.error==="reference_evidence_mismatch"&&bodies.length===3&&r.diagnostics.failure.path==="result.sources[0]";
+    const {r,bodies}=await run([research(),{incomplete:"max_output_tokens"},f,{sources_0:"F1-1"}]);
+    return r.ok&&bodies.length===4&&r.diagnostics.synthesis_repair.code==="synthesis_incomplete"&&r.diagnostics.synthesis_repair.status==="validated"&&r.diagnostics.synthesis_reference_repair.status==="validated"&&bodies[3].tool_choice==="none";
+  });
+  await test("compact_reference_patch_after_output_limit_fails_closed",async()=>{
+    const f=final();f.sources[0].evidence="F99-1";
+    const {r,bodies}=await run([research(),{incomplete:"max_output_tokens"},f,{sources_0:""}]);
+    return !r.ok&&r.error==="synthesis_reference_patch_invalid"&&bodies.length===4&&r.diagnostics.synthesis_reference_repair.status==="attempted";
   });
   await test("compact_reference_plan_wrong_owner_and_short_block",()=>{
     const knowledge={materials:[{id:"МС-022",text:statement},{id:"МС-029",text:"Доказовий текст іншого матеріалу достатньої довжини."},{id:"МС-019",text:"Коротко"}],excerpts:[]};
@@ -4565,7 +4579,9 @@ async function oracleV03CompactSynthesisSmoke(){
       const step=steps[calls.length-1];
       if(!step)throw Error("unexpected_model_call");
       if(step==="limit")throw Object.assign(Error("synthesis_incomplete"),{incomplete_reason:"max_output_tokens"});
+      if(options.schemaName==="oracle_v03_synthesis_reference_patch")return step==="patch"?{sources_0:"F1-1"}:{sources_0:""};
       const f=final();
+      if(step==="ref")f.sources[0].evidence="F99-1";
       for(const id of schema.properties.review_decisions.required){
         f.review_decisions[id]={status:step==="bad"?"used":"outside",reason:step==="bad"?"":"Положення про водний баланс або природоохоронні межі не потрібне для визначення вихідних умов.",gap_index:0};
       }
@@ -4605,6 +4621,14 @@ async function oracleV03CompactSynthesisSmoke(){
   await test("compact_review_and_output_limit_share_retry_budget",async()=>{
     const {result,error,calls}=await reviewRepair(["bad","limit"]);
     return !result&&error.message==="synthesis_incomplete"&&calls.length===2;
+  });
+  await test("compact_review_then_reference_repair_both_validated",async()=>{
+    const {result,error,calls,extra}=await reviewRepair(["bad","ref","patch"]);
+    return !error&&result.result.answer===statement&&calls.length===3&&calls[2].options.schemaName==="oracle_v03_synthesis_reference_patch"&&calls[2].options.allowRetrieval===false&&extra.synthesis_repair.status==="validated"&&extra.synthesis_reference_repair.status==="validated";
+  });
+  await test("compact_review_then_reference_repair_rejection",async()=>{
+    const {result,error,calls,extra}=await reviewRepair(["bad","ref","reject"]);
+    return !result&&error.message==="synthesis_reference_patch_invalid"&&calls.length===3&&extra.synthesis_repair.status==="attempted"&&extra.synthesis_reference_repair.status==="attempted";
   });
   await test("compact_review_repair_without_diagnostics",async()=>{
     const a=await reviewRepair(["bad","good"]),b=await reviewRepair(["bad","good"],false);
