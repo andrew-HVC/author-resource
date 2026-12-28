@@ -1958,7 +1958,7 @@ const ORACLE_V03_COMPACT_SYNTHESIS_SCHEMA=oracleV03Obj({
 // Known review IDs are the keys of a closed per-request schema. They cannot
 // be fabricated, duplicated or omitted by a schema-conforming response.
 function oracleV03CompactSynthesisSchema(review){
-  const decision=oracleV03Obj({status:{type:"string",enum:["used","redundant","outside","gap"]},reason:oracleV03String});
+  const decision=oracleV03Obj({status:{type:"string",enum:["used","redundant","outside","gap"]},reason:oracleV03String,gap_index:{type:"integer"}});
   return oracleV03Obj({...ORACLE_V03_COMPACT_SYNTHESIS_SCHEMA.properties,
     review_decisions:oracleV03Obj(Object.fromEntries(review.review_blocks.map(b=>[b.evidence_id,decision])))});
 }
@@ -1968,7 +1968,7 @@ const ORACLE_V03_COMPACT_SYNTHESIS_TASK=[
   "Сформуй стислу завершену відповідь один раз у statements, у природній послідовності. Кожний text — готовий до публікації самостійний змістовий фрагмент, без службових ID, технічних оцінок чи заголовків без змісту. Worker поєднає їх в абзаци, а gaps додасть наприкінці. Не дублюй той самий зміст. Кожний визначальний claim C... має бути охоплений рівно один раз: включи, виправ або явно обмеж.",
   "include: claim_id — наявний C..., text — змістово вірний після незалежної звірки; kind=inherit, evidence_ids=[], reason порожній. Worker успадковує весь початковий доказовий базис і статус. Не використовуй include, якщо змінив зміст, статус або відкинув хоча б одну підставу. revise: claim_id — наявний C..., text — виправлене положення, kind — фактичний статус, evidence_ids — його повний актуальний доказовий базис, reason — конкретна причина виправлення. add: claim_id порожній, kind і evidence_ids — фактичний статус і докази; reason пояснює, яке необхідне положення було пропущено. Для author/deduction потрібні докази; external не має авторських evidence_ids; hypothesis позначає умовність. Не підміняй авторські знання власними.",
   "gaps: text — видиме конкретне обмеження відповіді; excluded_claim_ids — C..., які не вдалося підтвердити або виправити, research_gap_ids — G..., що залишилися. Для кожної знайденої раніше прогалини G... потрібне або явне обмеження, або запис у resolved_gaps із конкретною причиною усунення та доказами, використаними в остаточних твердженнях. Не вигадуй невизначеностей. Нове обмеження може не мати попередніх ID. Якщо прогалин немає, gaps=[].",
-  "review_decisions — об’єкт із ключами, які вже встановила схема за research_review.review_blocks. Заповни рішення для кожного ключа, без інших ключів чи масивів. used якщо блок є в доказах остаточного твердження (reason порожній), redundant або outside з конкретною причиною, gap з дослівним text відповідної прогалини. Для кожного джерела sources/further_reading перевір матеріал і доказовий блок. Не додавай непідтверджених уточнень у назви, описи, питання.",
+  "review_decisions — об’єкт із ключами, встановленими схемою за research_review.review_blocks. Для блоку, фактично використаного в доказах остаточних тверджень, Worker сам встановить used; поверни used, reason=\"\", gap_index=0. Для кожного невикористаного блоку обов’язково встанови redundant або outside з конкретною причиною і gap_index=0, або gap із номером відповідного видимого обмеження в gaps (від 1), reason=\"\". Не цитуй блок лише для проходження перевірки: він має дійсно підтверджувати твердження. Якщо блок виявляє істотну невирішену прогалину, відобрази її у відповіді, незалежно від того, чи використано цей блок в інших твердженнях. Для кожного джерела sources/further_reading перевір матеріал і доказовий блок. Не додавай непідтверджених уточнень у назви, описи, питання.",
   ORACLE_V03_FOLLOWUP_RULES
 ].join("\n");
 function oracleV03AdaptCompactSynthesis(raw,research,knowledge,point,review){
@@ -1983,6 +1983,8 @@ function oracleV03AdaptCompactSynthesis(raw,research,knowledge,point,review){
       v.forEach((x,i)=>check(x,sc.items,path+"["+i+"]"));
     }else if(sc.type==="string"){
       if(typeof v!=="string"||(sc.enum&&!sc.enum.includes(v)))throw Error("synthesis_compact_value");
+    }else if(sc.type==="integer"){
+      if(!Number.isSafeInteger(v))throw Error("synthesis_compact_value");
     }
   };
   check(raw,oracleV03CompactSynthesisSchema(review),"synthesis");
@@ -2044,8 +2046,23 @@ function oracleV03AdaptCompactSynthesis(raw,research,knowledge,point,review){
   }
   if(pending.size)throw Error("synthesis_missing_coverage");
   if(gapsPending.size)throw Error("synthesis_unresolved_gap");
+  // K-07.4: actual citations determine used; model dispositions are only
+  // necessary for unused review blocks. Gap text is resolved by index.
+  // The existing publication gate still checks every resulting decision.
+  const review_decisions=Object.entries(raw.review_decisions).map(([evidence_id,value],i)=>{
+    point?.("review_decisions["+i+"]",{evidence_id});
+    if(used.has(evidence_id))return {evidence_id,status:"used",reason:""};
+    if(value.status==="used")throw Error("synthesis_review_unused_marked_used");
+    if(value.status==="gap"){
+      const gap=value.gap_index>0?gaps[value.gap_index-1]:undefined;
+      if(!gap||value.reason!=="")throw Error("synthesis_review_invalid_gap");
+      return {evidence_id,status:"gap",reason:gap};
+    }
+    if(value.gap_index!==0||!nonempty(value.reason))throw Error("synthesis_review_missing_reason");
+    return {evidence_id,status:value.status,reason:value.reason};
+  });
   const decision=gaps.length?"limit":issues.length?"correct":"accept";
-  return {decision,issues,coverage,review_decisions:Object.entries(raw.review_decisions).map(([evidence_id,value])=>({evidence_id,...value})),strategic_cards:raw.strategic_cards,related_questions:raw.related_questions,
+  return {decision,issues,coverage,review_decisions,strategic_cards:raw.strategic_cards,related_questions:raw.related_questions,
     result:{answer:[...claims.map(c=>c.statement),...gaps].join("\n\n"),understanding:gaps.length?"limited":"sufficient",
       assessment:{subject:research.subject,claims,gaps},sources:raw.sources,further_reading:raw.further_reading}};
 }
@@ -4241,7 +4258,7 @@ async function oracleV03CompactSynthesisSmoke(){
     ["duplicate_text",x=>x.gaps.push({text:statement,excluded_claim_ids:[],research_gap_ids:[]}),"synthesis_duplicate_or_empty_text"],
     ["unknown_gap",x=>x.gaps.push({text:gapText,excluded_claim_ids:[],research_gap_ids:["G99"]}),"synthesis_invalid_gap_ref"],
     ["invented_source",x=>x.sources[0].evidence="F99-1","reference_evidence_mismatch"],
-    ["invented_review",x=>x.review_decisions["F1-1"]={status:"used",reason:""},"synthesis_compact_shape"],
+    ["invented_review",x=>x.review_decisions["F1-1"]={status:"used",reason:"",gap_index:0},"synthesis_compact_shape"],
     ["model_link",x=>x.statements[0].text=statement+" https://example.com","model_generated_link"]
   ])await test("compact_synthesis_rejects_"+name,async()=>{
     const f=final();mutate(f);
@@ -4254,16 +4271,50 @@ async function oracleV03CompactSynthesisSmoke(){
     const review={review_blocks:[{evidence_id:"F1-1"}]};
     const schema=oracleV03CompactSynthesisSchema(review).properties.review_decisions;
     if(schema.required.join()!=="F1-1"||schema.additionalProperties!==false)return false;
-    const f=final();f.review_decisions={"F1-1":{status:"used",reason:""}};
+    const f=final();f.review_decisions={"F1-1":{status:"used",reason:"",gap_index:0}};
     const adapted=oracleV03AdaptCompactSynthesis(f,r,knowledge,null,review);
     if(oracleV03ValidateSynthesis(adapted,r,knowledge,review).review_decisions[0].evidence_id!=="F1-1")return false;
-    f.review_decisions["F1-1"]={status:"redundant",reason:"Нібито зайве"};
-    try{oracleV03ValidateSynthesis(oracleV03AdaptCompactSynthesis(f,r,knowledge,null,review),r,knowledge,review);return false}catch(e){return e.message==="synthesis_review_mismatch"}
+    f.review_decisions["F1-1"]={status:"redundant",reason:"Резервне рішення",gap_index:0};
+    const checked=oracleV03ValidateSynthesis(oracleV03AdaptCompactSynthesis(f,r,knowledge,null,review),r,knowledge,review);
+    return checked.review_decisions[0].status==="used"&&checked.review_decisions[0].reason==="";
   });
   await test("compact_review_schema_rejects_missing_key",()=>{
     const knowledge={materials:[{id:"МС-022",title:"Тест",text:statement}],excerpts:[]};
     const r=oracleV03ValidateCompact(research(),knowledge);
     try{oracleV03AdaptCompactSynthesis(final(),r,knowledge,null,{review_blocks:[{evidence_id:"F1-1"}]});return false}catch(e){return e.message==="synthesis_compact_shape"}
+  });
+  // Unused blocks must still be accounted for; only mechanically redundant
+  // bookkeeping for actually cited blocks is removed.
+  const checkReview=(value,withGap=false)=>{
+    const knowledge={materials:[{id:"МС-022",title:"Тест",text:statement},{id:"МС-029",title:"Інший тест",text:"Достатньо довгий другий доказовий блок."}],excerpts:[]};
+    const r=oracleV03ValidateCompact(research(),knowledge);
+    const review={review_blocks:[{evidence_id:"F1-1"},{evidence_id:"F2-1"}]};
+    const f=final();f.review_decisions={"F1-1":{status:"used",reason:"",gap_index:0},"F2-1":value};
+    if(withGap)f.gaps=[{text:gapText,excluded_claim_ids:[],research_gap_ids:[]}];
+    return oracleV03ValidateSynthesis(oracleV03AdaptCompactSynthesis(f,r,knowledge,null,review),r,knowledge,review);
+  };
+  await test("compact_unused_review_false_used_fails",()=>{
+    try{checkReview({status:"used",reason:"",gap_index:0});return false}catch(e){return e.message==="synthesis_review_unused_marked_used"}
+  });
+  await test("compact_unused_review_redundant_reason_preserved",()=>{
+    const x=checkReview({status:"redundant",reason:"Вже пояснено в іншому блоці.",gap_index:0});
+    return x.review_decisions[1].status==="redundant"&&x.review_decisions[1].reason==="Вже пояснено в іншому блоці.";
+  });
+  await test("compact_unused_review_outside_reason_required",()=>{
+    try{checkReview({status:"outside",reason:" ",gap_index:0});return false}catch(e){return e.message==="synthesis_review_missing_reason"}
+  });
+  await test("compact_unused_review_gap_uses_visible_text",()=>{
+    const x=checkReview({status:"gap",reason:"",gap_index:1},true);
+    return x.decision==="limit"&&x.review_decisions[1].reason===gapText&&x.result.answer.endsWith(gapText);
+  });
+  await test("compact_unused_review_gap_index_out_of_bounds",()=>{
+    try{checkReview({status:"gap",reason:"",gap_index:2},true);return false}catch(e){return e.message==="synthesis_review_invalid_gap"}
+  });
+  await test("compact_unused_review_gap_index_must_be_integer",()=>{
+    try{checkReview({status:"gap",reason:"",gap_index:1.5},true);return false}catch(e){return e.message==="synthesis_compact_value"}
+  });
+  await test("compact_unused_review_cannot_hide_gap_index",()=>{
+    try{checkReview({status:"outside",reason:"Поза предметом.",gap_index:1},true);return false}catch(e){return e.message==="synthesis_review_missing_reason"}
   });
   await test("compact_revision_preserves_verified_status",async()=>{
     const f=final();Object.assign(f.statements[0],{operation:"revise",kind:"deduction",reason:"Позначено похідний статус.",evidence_ids:["F1-1"]});
