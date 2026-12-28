@@ -2160,10 +2160,15 @@ function oracleV03AdaptCompactSynthesis(raw,research,knowledge,point,review){
   // K-07.4: actual citations determine used; model dispositions are only
   // necessary for unused review blocks. Gap text is resolved by index.
   // The existing publication gate still checks every resulting decision.
+  const unusedMarkedUsed=Object.entries(raw.review_decisions).filter(([id,value])=>!used.has(id)&&value.status==="used").map(([id])=>id);
   const review_decisions=Object.entries(raw.review_decisions).map(([evidence_id,value],i)=>{
     point?.("review_decisions["+i+"]",{evidence_id});
     if(used.has(evidence_id))return {evidence_id,status:"used",reason:""};
-    if(value.status==="used")throw Error("synthesis_review_unused_marked_used");
+    if(value.status==="used"){
+      const error=Error("synthesis_review_unused_marked_used");
+      error.review_unused_evidence_ids=unusedMarkedUsed;
+      throw error;
+    }
     if(value.status==="gap"){
       const gap=value.gap_index>0?gaps[value.gap_index-1]:undefined;
       if(!gap||value.reason!=="")throw Error("synthesis_review_invalid_gap");
@@ -2202,21 +2207,34 @@ async function oracleV03SynthesizeResearch(input,session,model,extra,progress,fa
   if(compact){
     const payload={...context("synthesis"),research,research_review};
     const options={schemaName:"oracle_v03_synthesis_compact"},schema=oracleV03CompactSynthesisSchema(research_review);
+    const validate=raw=>{
+      progress.phase("validation");
+      fault.mark("synthesis_validation");
+      const adapted=oracleV03AdaptCompactSynthesis(raw,research,knowledge,fault.point,research_review);
+      return oracleV03ValidateSynthesis(adapted,research,knowledge,research_review,fault.point);
+    };
     try{
       output=await model("synthesis",ORACLE_V03_COMPACT_SYNTHESIS_TASK,payload,schema,session,options);
+      checked=validate(output);
     }catch(e){
-      // A single existing output-limit retry, never a new retry for a content error.
-      if(e?.message!=="synthesis_incomplete"||e.incomplete_reason!=="max_output_tokens")throw e;
-      if(trace)extra.synthesis_repair={code:"synthesis_incomplete",incomplete_reason:"max_output_tokens",status:"attempted"};
+      // One shared retry budget: either truncation or a specific review mismatch.
+      const tokenLimit=e?.message==="synthesis_incomplete"&&e.incomplete_reason==="max_output_tokens";
+      const reviewMismatch=e?.message==="synthesis_review_unused_marked_used";
+      if(!tokenLimit&&!reviewMismatch)throw e;
+      const failure=tokenLimit?{code:"synthesis_incomplete",incomplete_reason:"max_output_tokens"}:
+        {code:e.message,review_unused_evidence_ids:e.review_unused_evidence_ids};
+      if(trace)extra.synthesis_repair={...failure,status:"attempted"};
+      progress.phase("synthesis");
       fault.mark("synthesis_repair_model");
-      output=await model("synthesis",ORACLE_V03_COMPACT_SYNTHESIS_TASK+"\nПопередня генерація перервана. Поверни завершений компактний результат без повторів, не втрачаючи необхідних положень.",
-        {...context("synthesis"),research,research_review},schema,session,{...options,allowRetrieval:false,maxOutputTokens:12000});
+      const task=tokenLimit?
+        "Попередня генерація перервана. Поверни завершений компактний результат без повторів, не втрачаючи необхідних положень.":
+        "Попередній синтез не пройшов контроль: review_decisions позначає used блоки, яких немає у фактичних evidence_ids кінцевих тверджень (include успадковує evidence_ids з research). Перевір кожен зазначений блок за його текстом. Якщо він містить необхідне пропущене положення, обґрунтовано доповни або уточни твердження; якщо блок поза предметом чи дублює зміст, поясни це конкретною причиною outside або redundant; якщо потрібне положення не встановлено, познач реальну видиму прогалину через gap_index. Не додавай нерелевантних доказів і не змінюй статуси механічно. Посилання sources та further_reading самі по собі не означають used. Поверни повний результат за тією самою схемою, не втрачай необхідних положень та не приховуй прогалин.";
+      const repaired=await model("synthesis",ORACLE_V03_COMPACT_SYNTHESIS_TASK+"\n"+task,
+        {...context("synthesis"),research,research_review,...(tokenLimit?{}:{previous_synthesis:output,validation_error:failure})},
+        schema,session,{...options,allowRetrieval:false,...(tokenLimit?{maxOutputTokens:12000}:{})});
+      checked=validate(repaired);
+      if(trace)extra.synthesis_repair.status="validated";
     }
-    progress.phase("validation");
-    fault.mark("synthesis_validation");
-    const adapted=oracleV03AdaptCompactSynthesis(output,research,knowledge,fault.point,research_review);
-    checked=oracleV03ValidateSynthesis(adapted,research,knowledge,research_review,fault.point);
-    if(trace&&extra.synthesis_repair)extra.synthesis_repair.status="validated";
   }else try{
     output=await model("synthesis",ORACLE_V03_SYNTHESIS_TASK,
       {...context("synthesis"),research,research_review},ORACLE_V03_SYNTHESIS_SCHEMA,session);
@@ -4441,6 +4459,64 @@ async function oracleV03CompactSynthesisSmoke(){
   });
   await test("compact_unused_review_cannot_hide_gap_index",()=>{
     try{checkReview({status:"outside",reason:"Поза предметом.",gap_index:1},true);return false}catch(e){return e.message==="synthesis_review_missing_reason"}
+  });
+  async function reviewRepair(steps,trace=true){
+    const knowledge={materials:[
+      {id:"МС-022",title:"Тест",text:statement},
+      {id:"МС-029",title:"Інший тест",text:"Екологічний каркас виконує функцію регулювання водного балансу."},
+      {id:"МС-019",title:"Ще тест",text:"Екологічний каркас є основою визначення меж природоохоронних територій."}
+    ],excerpts:[]};
+    const r=oracleV03ValidateCompact(research(),knowledge),calls=[],extra={};
+    const session={knowledge,trace:trace?{}:null};
+    const model=async(phase,task,payload,schema,session,options)=>{
+      calls.push({phase,task,payload,schema,options});
+      const step=steps[calls.length-1];
+      if(!step)throw Error("unexpected_model_call");
+      if(step==="limit")throw Object.assign(Error("synthesis_incomplete"),{incomplete_reason:"max_output_tokens"});
+      const f=final();
+      for(const id of schema.properties.review_decisions.required){
+        f.review_decisions[id]={status:step==="bad"?"used":"outside",reason:step==="bad"?"":"Положення про водний баланс або природоохоронні межі не потрібне для визначення вихідних умов.",gap_index:0};
+      }
+      if(step==="other")f.statements=[];
+      return f;
+    };
+    const progress={emit(){},phase(){}},fault=oracleV03FailureLocation();
+    let result,error;
+    try{result=await oracleV03SynthesizeResearch({question:"Екологічний каркас",history:[]},session,model,extra,progress,fault,r,true)}
+    catch(e){error=e}
+    return {result,error,calls,extra};
+  }
+  await test("compact_review_mismatch_repaired_and_revalidated_once",async()=>{
+    const {result,error,calls,extra}=await reviewRepair(["bad","good"]);
+    const ids=calls[0].schema.properties.review_decisions.required;
+    return !error&&result.result.answer===statement&&ids.includes("F2-1")&&ids.includes("F3-1")&&calls.length===2&&
+      calls[1].options.allowRetrieval===false&&calls[1].payload.previous_synthesis.review_decisions["F2-1"].status==="used"&&
+      calls[1].payload.validation_error.review_unused_evidence_ids.sort().join()==="F2-1,F3-1"&&
+      result.review_decisions.every(d=>d.status==="outside"&&!!d.reason)&&extra.synthesis_repair.status==="validated";
+  });
+  await test("compact_review_mismatch_repeated_fails_closed",async()=>{
+    const {result,error,calls,extra}=await reviewRepair(["bad","bad"]);
+    return !result&&error.message==="synthesis_review_unused_marked_used"&&calls.length===2&&extra.synthesis_repair.status==="attempted";
+  });
+  await test("compact_review_repair_other_validation_failure_fails_closed",async()=>{
+    const {result,error,calls}=await reviewRepair(["bad","other"]);
+    return !result&&error.message==="synthesis_missing_coverage"&&calls.length===2;
+  });
+  await test("compact_review_non_target_failure_not_retried",async()=>{
+    const {result,error,calls}=await reviewRepair(["other"]);
+    return !result&&error.message==="synthesis_missing_coverage"&&calls.length===1;
+  });
+  await test("compact_output_limit_and_review_share_retry_budget",async()=>{
+    const {result,error,calls,extra}=await reviewRepair(["limit","bad"]);
+    return !result&&error.message==="synthesis_review_unused_marked_used"&&calls.length===2&&extra.synthesis_repair.status==="attempted";
+  });
+  await test("compact_review_and_output_limit_share_retry_budget",async()=>{
+    const {result,error,calls}=await reviewRepair(["bad","limit"]);
+    return !result&&error.message==="synthesis_incomplete"&&calls.length===2;
+  });
+  await test("compact_review_repair_without_diagnostics",async()=>{
+    const a=await reviewRepair(["bad","good"]),b=await reviewRepair(["bad","good"],false);
+    return a.result.result.answer===b.result.result.answer&&JSON.stringify(a.calls)===JSON.stringify(b.calls)&&!b.extra.synthesis_repair;
   });
   await test("compact_revision_preserves_verified_status",async()=>{
     const f=final();Object.assign(f.statements[0],{operation:"revise",kind:"deduction",reason:"Позначено похідний статус.",evidence_ids:["F1-1"]});
