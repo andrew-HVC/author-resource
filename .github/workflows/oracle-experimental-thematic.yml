@@ -51,7 +51,7 @@ jobs:
           try{
             const suite=await request({mode:"all"});
             const cfg=await request({mode:"config-live"});
-            if(suite.ok!==true||suite.total!==485||suite.passed!==485||cfg.ok!==true||
+            if(suite.ok!==true||suite.total!==488||suite.passed!==488||cfg.ok!==true||
               cfg.configuration?.release!=="v03-corpus-20261228-r06"||
               cfg.configuration?.catalog!=="0.3-r06"||cfg.configuration?.catalog_sha1!=="fb7af91caa6ea525d2f5becbbf404258a1781131"||
               cfg.configuration?.methodology_sha1!=="4fcc87e32bae70a29b0a996e8ade47eac937b4f6"||cfg.configuration?.material_count!==189||
