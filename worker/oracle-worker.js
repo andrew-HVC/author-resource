@@ -1434,16 +1434,18 @@ function oracleV03DraftValidation(draft,knowledge){
   try{oracleV03ValidateAnswer(draft,knowledge);return {ok:true}}
   catch(e){return {ok:false,code:String(e.message||e).slice(0,120),reference_detail:e.reference_detail||null}}
 }
-function oracleV03ValidateAnswer(value,knowledge){
+function oracleV03ValidateAnswer(value,knowledge,point){
   if(!value||typeof value.answer!=="string"||!value.answer.trim()||value.answer.length>30000||!["sufficient","limited"].includes(value.understanding))throw Error("invalid_answer");
   // Source links are programmatically resolved, never accepted from model output.
   if(/https?:\/\/|<\s*a(?:\s|>)/iu.test(value.answer))throw Error("model_generated_link");
   const byId=new Set(oracleV03ReferenceIds(knowledge));
   const evidenceIndex=oracleV03EvidenceIndex(knowledge);
   for(const key of ["sources","further_reading"]){
+    point?.("result."+key);
     const refs=value[key];if(!Array.isArray(refs)||refs.length>16)throw Error("invalid_references");
     const seen=new Set();
     for(const [index,r] of refs.entries()){
+      point?.("result."+key+"["+index+"]",{evidence_id:r?.evidence});
       const fail=(reason,code="invalid_reference")=>{throw oracleV03ReferenceError(code,reason,key,index,r?.id)};
       if(!r||typeof r.id!=="string")fail("invalid_id_type");
       if(!(knowledge.catalog||ORACLE_V03_CATALOG).has(r.id))fail("unknown_catalog_id");
@@ -1460,6 +1462,7 @@ function oracleV03ValidateAnswer(value,knowledge){
       seen.add(r.id);
     }
   }
+  point?.("result.assessment");
   oracleV03ValidateAssessment(value,evidenceIndex);
   return value;
 }
@@ -1647,7 +1650,7 @@ function oracleV03MakeModel(env,calls,fetcher=fetch,config=oracleV03FixtureConfi
       let data;
       try{
         const payload={model:env.ORACLE_V03_MODEL||"gpt-6-luna",instructions:instructions+(session&&!allowTools?(options.allowRetrieval===false?"\nКоригування лише за вже отриманими знаннями; додаткові звернення заборонені.":"\nТехнічний ліміт звернень цієї процедури вичерпано. Заверши її за фактично отриманими знаннями; прямо познач, які потрібні знання не отримано."):""),
-          input:session?conversation:JSON.stringify(input),reasoning:{effort:"medium"},text:{format:{type:"json_schema",name:phase==="research"&&["oracle_v03_research_term_patch","oracle_v03_research_graph_patch","oracle_v03_research_compact"].includes(options.schemaName)?options.schemaName:phase==="synthesis"&&options.schemaName==="oracle_v03_synthesis_compact"?options.schemaName:"oracle_v03_"+phase,strict:true,schema}},max_output_tokens:phase==="synthesis"&&options.maxOutputTokens===12000?12000:8000,store:false,truncation:"disabled",
+          input:session?conversation:JSON.stringify(input),reasoning:{effort:"medium"},text:{format:{type:"json_schema",name:phase==="research"&&["oracle_v03_research_term_patch","oracle_v03_research_graph_patch","oracle_v03_research_compact"].includes(options.schemaName)?options.schemaName:phase==="synthesis"&&["oracle_v03_synthesis_compact","oracle_v03_synthesis_reference_patch"].includes(options.schemaName)?options.schemaName:"oracle_v03_"+phase,strict:true,schema}},max_output_tokens:phase==="synthesis"&&options.maxOutputTokens===12000?12000:8000,store:false,truncation:"disabled",
           ...(session?{include:["reasoning.encrypted_content"],tools:compact?ORACLE_V03_COMPACT_RETRIEVAL_TOOLS:ORACLE_V03_RETRIEVAL_TOOLS,tool_choice:allowTools?"auto":"none",parallel_tool_calls:false}:{})};
         if(session?.trace){
           const view=round===0?input.knowledge:JSON.parse(conversation.at(-1).output);
@@ -1881,7 +1884,7 @@ function oracleV03ValidateSynthesis(output,research,knowledge,review,point){
   if(!["accept","correct","limit"].includes(decision)||!Array.isArray(issues)||
      issues.some(x=>typeof x!=="string"||!x.trim()))throw Error("synthesis_invalid_decision");
   if(decision!=="accept"&&!issues.length)throw Error("synthesis_missing_reason");
-  oracleV03ValidateAnswer(result,knowledge);
+  oracleV03ValidateAnswer(result,knowledge,point);
   if((decision==="limit")!==(result.understanding==="limited"))throw Error("synthesis_limit_mismatch");
   if(decision==="accept"&&research.understanding!=="sufficient")throw Error("synthesis_unresolved_gap");
   const coverage=oracleV03ProtectClaims(output,research,review,point);
@@ -2183,6 +2186,41 @@ function oracleV03AdaptCompactSynthesis(raw,research,knowledge,point,review){
       assessment:{subject:research.subject,claims,gaps},sources:raw.sources,further_reading:raw.further_reading}};
 }
 
+// K-08.6: only a wrong reference block ID is repairable here. The intended
+// material and its aspect must remain fixed, and the model must explicitly
+// select a relevant supplied block belonging to that exact material.
+function oracleV03ReferenceRepairPlan(raw,knowledge){
+  if(!raw)return null;
+  const index=oracleV03EvidenceIndex(knowledge),allowed=new Set(oracleV03ReferenceIds(knowledge)),targets=[];
+  for(const collection of ["sources","further_reading"]){
+    if(!Array.isArray(raw[collection]))return null;
+    for(const [position,ref] of raw[collection].entries()){
+      if(!ref||!allowed.has(ref.id)||typeof ref.aspect!=="string"||!ref.aspect.trim()||typeof ref.evidence!=="string")return null;
+      const block=index.get(ref.evidence);
+      if(block?.id===ref.id&&oracleV03Normalize(block.text).length>=20)continue;
+      const candidates=[...index].filter(([,b])=>b.id===ref.id&&oracleV03Normalize(b.text).length>=20).map(([id])=>id);
+      if(!candidates.length)return null;
+      targets.push({key:collection+"_"+position,collection,position,id:ref.id,aspect:ref.aspect,
+        previous_evidence:/^[FS]\d+-\d+$/u.test(ref.evidence)?ref.evidence:null,
+        reason:!block?"evidence_id_not_found":block.id!==ref.id?"evidence_wrong_material":"evidence_block_too_short",candidates});
+    }
+  }
+  if(!targets.length)return null;
+  return {targets,schema:oracleV03Obj(Object.fromEntries(targets.map(t=>[t.key,{type:"string",enum:["",...t.candidates]}])))};
+}
+function oracleV03ApplyReferenceRepair(raw,patch,plan,point){
+  if(!patch||typeof patch!=="object"||Array.isArray(patch)||Object.keys(patch).length!==plan.targets.length)
+    throw Error("synthesis_reference_patch_invalid");
+  const fixed={...raw,sources:raw.sources.slice(),further_reading:raw.further_reading.slice()};
+  for(const target of plan.targets){
+    point?.("result."+target.collection+"["+target.position+"]",{evidence_id:patch[target.key]});
+    if(!Object.hasOwn(patch,target.key)||!target.candidates.includes(patch[target.key]))
+      throw Error("synthesis_reference_patch_invalid");
+    fixed[target.collection][target.position]={...fixed[target.collection][target.position],evidence:patch[target.key]};
+  }
+  return fixed;
+}
+
 async function oracleV03SynthesizeResearch(input,session,model,extra,progress,fault,research,compact=false){
   const {knowledge,trace}=session;
   const context=phase=>({input,...session.navigation?.(phase,true),
@@ -2217,10 +2255,25 @@ async function oracleV03SynthesizeResearch(input,session,model,extra,progress,fa
       output=await model("synthesis",ORACLE_V03_COMPACT_SYNTHESIS_TASK,payload,schema,session,options);
       checked=validate(output);
     }catch(e){
-      // One shared retry budget: either truncation or a specific review mismatch.
+      // One shared retry budget: truncation, review mismatch or reference-only patch.
       const tokenLimit=e?.message==="synthesis_incomplete"&&e.incomplete_reason==="max_output_tokens";
       const reviewMismatch=e?.message==="synthesis_review_unused_marked_used";
-      if(!tokenLimit&&!reviewMismatch)throw e;
+      const referencePlan=e?.message==="reference_evidence_mismatch"?oracleV03ReferenceRepairPlan(output,knowledge):null;
+      if(!tokenLimit&&!reviewMismatch&&!referencePlan)throw e;
+      if(referencePlan){
+        const failure={code:e.message,path:fault.report(e,[]).path,reference_detail:e.reference_detail,
+          targets:referencePlan.targets.map(({collection,position,id,reason})=>({collection,position,id,reason}))};
+        if(trace)extra.synthesis_repair={...failure,status:"attempted"};
+        progress.phase("synthesis");
+        fault.mark("synthesis_reference_repair_model");
+        const patch=await model("synthesis",
+          "Локальна перевірка доказових посилань. Попередній синтез не пройшов контроль відповідності ID блока матеріалу. Для кожного reference_targets обери лише конкретний блок з candidates, дослівний текст якого підтверджує незмінний aspect у контексті відповіді. Не змінюй ID матеріалу, aspect, твердження, статуси, межі, порядок або інші поля. Не обирай блок лише за належністю до матеріалу. Якщо жоден кандидат не підтверджує аспект, поверни порожній рядок для відповідного ключа: відповідь буде відхилено. Поверни лише відповідність ключів і точних ID блоків за схемою. Не шукай нових матеріалів.",
+          {...context("synthesis"),research,previous_synthesis:output,reference_targets:referencePlan.targets},referencePlan.schema,session,
+          {schemaName:"oracle_v03_synthesis_reference_patch",allowRetrieval:false});
+        fault.mark("synthesis_reference_repair_apply");
+        checked=validate(oracleV03ApplyReferenceRepair(output,patch,referencePlan,fault.point));
+        if(trace)extra.synthesis_repair.status="validated";
+      }else{
       const failure=tokenLimit?{code:"synthesis_incomplete",incomplete_reason:"max_output_tokens"}:
         {code:e.message,review_unused_evidence_ids:e.review_unused_evidence_ids};
       if(trace)extra.synthesis_repair={...failure,status:"attempted"};
@@ -2234,6 +2287,7 @@ async function oracleV03SynthesizeResearch(input,session,model,extra,progress,fa
         schema,session,{...options,allowRetrieval:false,...(tokenLimit?{maxOutputTokens:12000}:{})});
       checked=validate(repaired);
       if(trace)extra.synthesis_repair.status="validated";
+      }
     }
   }else try{
     output=await model("synthesis",ORACLE_V03_SYNTHESIS_TASK,
@@ -4401,13 +4455,51 @@ async function oracleV03CompactSynthesisSmoke(){
     ["duplicate_claim",x=>x.statements.push({...x.statements[0],text:"Інший текст."}),"synthesis_invalid_coverage"],
     ["duplicate_text",x=>x.gaps.push({text:statement,excluded_claim_ids:[],research_gap_ids:[]}),"synthesis_duplicate_or_empty_text"],
     ["unknown_gap",x=>x.gaps.push({text:gapText,excluded_claim_ids:[],research_gap_ids:["G99"]}),"synthesis_invalid_gap_ref"],
-    ["invented_source",x=>x.sources[0].evidence="F99-1","reference_evidence_mismatch"],
     ["invented_review",x=>x.review_decisions["F1-1"]={status:"used",reason:"",gap_index:0},"synthesis_compact_shape"],
     ["model_link",x=>x.statements[0].text=statement+" https://example.com","model_generated_link"]
   ])await test("compact_synthesis_rejects_"+name,async()=>{
     const f=final();mutate(f);
     const {r,bodies}=await run([research(),f]);
     return !r.ok&&r.error===code&&bodies.length===2&&r.answer!==f.statements[0]?.text&&r.diagnostics.failure.step==="synthesis_validation";
+  });
+  await test("compact_reference_patch_only_evidence_and_all_checks",async()=>{
+    const f=final();f.sources[0].evidence="F99-1";f.further_reading=[{id:"МС-022",aspect:"Додатковий аспект",evidence:"S99-1"}];
+    const {r,bodies}=await run([research(),f,{sources_0:"F1-1",further_reading_0:"F1-1"}]);
+    const payload=JSON.parse(bodies[2].input[0].content),repair=r.diagnostics.synthesis_repair;
+    return r.ok&&r.answer===statement&&bodies.length===3&&bodies[2].tool_choice==="none"&&
+      bodies[2].text.format.name==="oracle_v03_synthesis_reference_patch"&&repair.status==="validated"&&
+      repair.path==="result.sources[0]"&&repair.targets.length===2&&
+      payload.reference_targets.every(t=>t.candidates.join()==="F1-1")&&
+      r.sources[0].id===f.sources[0].id&&r.sources[0].aspect===f.sources[0].aspect&&r.further_reading[0].aspect===f.further_reading[0].aspect;
+  });
+  for(const [name,patch] of [["empty",{sources_0:""}],["invented",{sources_0:"F99-1"}],["extra",{sources_0:"F1-1",statements:[]}],["missing",{}]])
+    await test("compact_reference_patch_rejects_"+name,async()=>{
+      const f=final();f.sources[0].evidence="F99-1";
+      const {r,bodies}=await run([research(),f,patch]);
+      return !r.ok&&r.error==="synthesis_reference_patch_invalid"&&bodies.length===3&&r.diagnostics.synthesis_repair.status==="attempted";
+    });
+  await test("compact_reference_patch_cannot_hide_other_failure",async()=>{
+    const f=final();f.sources[0].evidence="F99-1";f.sources.push({...f.sources[0],evidence:"F1-1"});
+    const {r,bodies}=await run([research(),f,{sources_0:"F1-1"}]);
+    return !r.ok&&r.error==="invalid_reference"&&bodies.length===3&&r.diagnostics.reference_detail.reason==="duplicate_id_in_collection";
+  });
+  await test("compact_reference_patch_shared_budget_after_output_limit",async()=>{
+    const f=final();f.sources[0].evidence="F99-1";
+    const {r,bodies}=await run([research(),{incomplete:"max_output_tokens"},f]);
+    return !r.ok&&r.error==="reference_evidence_mismatch"&&bodies.length===3&&r.diagnostics.failure.path==="result.sources[0]";
+  });
+  await test("compact_reference_plan_wrong_owner_and_short_block",()=>{
+    const knowledge={materials:[{id:"МС-022",text:statement},{id:"МС-029",text:"Доказовий текст іншого матеріалу достатньої довжини."},{id:"МС-019",text:"Коротко"}],excerpts:[]};
+    const f=final();f.sources[0].evidence="F2-1";
+    const plan=oracleV03ReferenceRepairPlan(f,knowledge);
+    if(plan.targets[0].reason!=="evidence_wrong_material"||plan.targets[0].candidates.join()!=="F1-1")return false;
+    f.sources[0]={id:"МС-019",aspect:"Аспект",evidence:"F3-1"};
+    return oracleV03ReferenceRepairPlan(f,knowledge)===null;
+  });
+  await test("compact_reference_patch_diagnostics_do_not_change_request",async()=>{
+    const f=final();f.sources[0].evidence="F99-1";
+    const a=await run([research(),f,{sources_0:"F1-1"}]),b=await run([research(),f,{sources_0:"F1-1"}],false);
+    return a.r.ok&&b.r.ok&&JSON.stringify(a.bodies)===JSON.stringify(b.bodies)&&!b.r.diagnostics.synthesis_repair;
   });
   await test("compact_review_schema_exact_keys_and_meaning",()=>{
     const knowledge={materials:[{id:"МС-022",title:"Тест",text:statement}],excerpts:[]};
