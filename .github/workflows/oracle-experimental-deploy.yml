@@ -60,7 +60,7 @@ jobs:
             return r.json();
           };
           const safeCode=x=>typeof x==="string"&&/^(?:research|synthesis|assessment|reference|invalid|config|model|openai)_[a-z0-9_]{1,80}$/.test(x)?x:"unclassified";
-          const safePath=x=>typeof x==="string"&&/^(?:terminology|aspects|claims|relations|gaps|research|assumptions|searches)(?:\[\d+\]|\.[a-z_]+)*$/.test(x)?x:null;
+          const safePath=x=>typeof x==="string"&&/^(?:terminology|aspects|claims|relations|gaps|research|assumptions|searches|findings|statements|resolved_gaps|review_decisions|synthesis)(?:\[\d+\]|\.[a-z_]+)*$/.test(x)?x:null;
           const count=x=>Number.isSafeInteger(x)&&x>=0?x:null;
           const termLocations=x=>(Array.isArray(x)?x:[]).slice(0,64).filter(r=>count(r?.term_index)!==null).map(r=>({term_index:r.term_index,form_indexes:(Array.isArray(r.form_indexes)?r.form_indexes:[]).filter(n=>count(n)!==null).slice(0,64)}));
           try{
@@ -83,7 +83,7 @@ jobs:
               console.log("Live configuration check failed.");process.exit(1);
             }
             console.log(JSON.stringify({check:"inventory",expected:count(cfg.inventory.expected),actual:count(cfg.inventory.actual)}));
-            const live=await request({mode:"live",question:"Поясни роль екологічного каркаса в Моделі середовища на основі МС-022.",history:[]});
+            const live=await request({mode:"live",question:"Що таке агрозона та стаціонарне мультикультурне поле у Моделі середовища? Чим відрізняється агрозона від зони агронавантаження?",history:[]});
             const d=live.diagnostics||{}, f=d.failure||{};
             console.log(JSON.stringify({check:"research",ok:live.ok===true,error:live.ok?null:safeCode(live.error),
               failure:live.ok?null:{code:safeCode(f.code),path:safePath(f.path),term_form_failures:termLocations(f.term_form_failures)},
@@ -91,6 +91,10 @@ jobs:
               synthesis_repair:d.synthesis_repair?{code:safeCode(d.synthesis_repair.code),path:safePath(d.synthesis_repair.path),validated:d.synthesis_repair.status==="validated"}:null,
               phase:f.phase==="research"||f.phase==="synthesis"?f.phase:null,
               model_calls:count(d.timing?.model_calls),duration_ms:count(d.duration_ms),
+              understanding:live.ok&&["sufficient","limited"].includes(live.understanding)?live.understanding:null,
+              answer_chars:live.ok?count(live.answer?.length):null,
+              input_tokens:(Array.isArray(d.calls)?d.calls:[]).reduce((n,c)=>n+(count(c.usage?.input_tokens)||0),0),
+              output_tokens:(Array.isArray(d.calls)?d.calls:[]).reduce((n,c)=>n+(count(c.usage?.output_tokens)||0),0),
               answer_present:live.ok===true&&typeof live.answer==="string"&&live.answer.trim().length>0},null,2));
             if(live.ok!==true||typeof live.answer!=="string"||!live.answer.trim())process.exit(1);
           }catch{console.log("Live check transport or response error (details suppressed).");process.exit(1)}
