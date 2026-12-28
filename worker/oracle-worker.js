@@ -922,7 +922,34 @@ function oracleV03CreateKnowledgeSession(retrieval,{budget=ORACLE_V03_CONTEXT_SA
     knowledge.access_log.push({phase,operation:"search",status:"complete",hits:hits.length});
     return {ok:true,matches,excerpts:added,allowed_reference_ids:referenceIds(),limitations:knowledge.limitations.slice()};
   }
-  return {knowledge,read,readMany,search,trace,capacity:()=>({characters:chars,safety_ceiling:budget})};
+  // K-07.6: collect independent full reads and focused searches in one
+  // retrieval round. Network work can overlap, but commits are deterministic:
+  // first the requested full materials, then searches in supplied order.
+  async function collect(args,phase){
+    if(!args||typeof args!=="object"||Array.isArray(args)||Object.keys(args).length!==2||
+      !Array.isArray(args.ids)||!Array.isArray(args.queries)||(!args.ids.length&&!args.queries.length)||
+      args.ids.length>ORACLE_V03_BATCH_MAX||args.queries.length>2||
+      args.ids.some(id=>typeof id!=="string"||!id.trim()||id.length>64)||
+      args.queries.some(q=>typeof q!=="string"||!q.trim()||q.length>12000))
+      return {ok:false,code:"invalid_collect_request",max_ids:ORACLE_V03_BATCH_MAX,max_queries:2};
+    const ids=[...new Set(args.ids)],queries=[...new Set(args.queries)];
+    if(queries.length)progress?.emit("search");
+    const pending=queries.map(q=>[q,oracleV03StartSearch(retrieval,q,phase,trace)]);
+    const readResult=ids.length?await readMany(ids,phase):null;
+    const searches=[],excerpts=[];
+    for(const [query,job] of pending){
+      const r=await search(query,phase,job);
+      const blocks=(r.excerpts||[]).flatMap(x=>x.blocks.map(b=>b.evidence_id));
+      excerpts.push(...(r.excerpts||[]));
+      searches.push({search_id:r.search_id??null,status:r.ok?"complete":r.code,matches:r.matches||[],evidence_ids:[...new Set(blocks)]});
+    }
+    const ok=!!readResult?.ok||searches.some(x=>x.status==="complete");
+    const complete=(!readResult||readResult.status==="complete")&&searches.every(x=>x.status==="complete");
+    return {ok,status:complete?"complete":ok?"partial":"failed",...(!ok?{code:"collect_failed"}:{}),
+      results:readResult?.results||[],materials:readResult?.materials||[],searches,excerpts,
+      allowed_reference_ids:referenceIds(),limitations:knowledge.limitations.slice()};
+  }
+  return {knowledge,read,readMany,search,collect,trace,capacity:()=>({characters:chars,safety_ceiling:budget})};
 }
 // K-03.1. Generate whole phrases in a shared case; never stem the query.
 // Columns: nominative, genitive, dative, accusative, instrumental, locative.
@@ -1257,7 +1284,7 @@ function oracleV03Navigation(session,links,anchors){
       log.push({phase,initial,items:changed});
     }
     return initial?{navigation_not_evidence:{
-      usage:"Порядок орієнтовний. Обирай потрібні матеріали через read_material або read_materials за id. Збіги термінів є пошуковими підказками. Посилатися можна лише за allowed_reference_ids та evidence.",
+      usage:"Порядок орієнтовний. Обирай потрібні матеріали за id через доступний інструмент читання. Збіги термінів є пошуковими підказками. Посилатися можна лише за allowed_reference_ids та evidence.",
       items:changed
     }}:{navigation_updates_not_evidence:changed};
   };
@@ -1545,6 +1572,11 @@ const ORACLE_V03_RETRIEVAL_TOOLS=[
   {type:"function",name:"read_material",description:"Read the complete parsed text of an identified author material. Use when its contents or relations are needed, especially for synthesis. Returns lossless numbered evidence blocks or a technical limitation.",strict:true,parameters:oracleV03Obj({id:oracleV03String})},
   {type:"function",name:"search_corpus",description:"Search the author corpus for relevant materials using a focused question or subject. Results identify candidate materials and actual excerpts.",strict:true,parameters:oracleV03Obj({query:oracleV03String})}
 ];
+const ORACLE_V03_COMPACT_RETRIEVAL_TOOLS=[
+  {type:"function",name:"collect_evidence",
+    description:"One batch: read identified full materials in priority order (ids, up to "+ORACLE_V03_BATCH_MAX+") and run up to two focused independent corpus searches (queries). Either array may be empty, but not both. Batch all currently necessary independent requests; don't search or read unrelated material. Returns full text, excerpts, per-operation statuses and search provenance.",
+    strict:true,parameters:oracleV03Obj({ids:{type:"array",items:oracleV03String},queries:{type:"array",items:oracleV03String}})}
+];
 // K-07.5: the full independent starting view remains unchanged. Within
 // each compact model invocation, suppress only byte-identical excerpts already
 // supplied in that same conversation. Preserve the evidence index, all search
@@ -1589,8 +1621,9 @@ function oracleV03MakeModel(env,calls,fetcher=fetch,config=oracleV03FixtureConfi
       phase==="synthesis"?(options.schemaName==="oracle_v03_synthesis_compact"?ORACLE_V03_RESEARCH_RULES+"\n"+ORACLE_V03_PUBLICATION_RULES:ORACLE_V03_SYNTHESIS_RULES):ORACLE_V03_COMMON_PROCEDURE_RULES;
     const compact=session&&["oracle_v03_research_compact","oracle_v03_synthesis_compact"].includes(options.schemaName);
     const transport=compact?oracleV03EvidenceTransport(input.knowledge):null;
-    const instructions=config.methodology+"\n"+rules+"\n"+task+(compact?
-      "\nreused_excerpts_not_repeated містить ідентифікатори дослівно тотожних блоків, уже наданих у цій самій процедурі. Їхній повний текст є у попередніх повідомленнях поточного виклику; використання цих ID дозволено на тих самих умовах. Це не нові докази. Нові блоки подано в excerpts.": "");
+    const effectiveRules=compact?rules.replaceAll("read_materials","collect_evidence").replaceAll("read_material","collect_evidence").replaceAll("search_corpus","collect_evidence"):rules;
+    const instructions=config.methodology+"\n"+effectiveRules+"\n"+task+(compact?
+      "\ncollect_evidence — єдиний інструмент добору: ids для адресного читання, queries для цільового пошуку. Об’єднуй усі вже відомі незалежні потреби в одному виклику; не розділяй читання відомих матеріалів і незалежний пошук заради окремих кроків. Можна залишити один масив порожнім. Не розширюй предмет і не повторюй пошук без нової змістової потреби. За потреби в наступних матеріалах, виявлених лише після цього добору, зроби наступний цільовий виклик. Перевір статус кожного результату; failures не є доказом відсутності знань. searches.evidence_ids посилається на фактично передані фрагменти, а matches — лише пошукові підказки. results відображає статуси адресного читання.\nreused_excerpts_not_repeated містить ідентифікатори дослівно тотожних блоків, уже наданих у цій самій процедурі. Їхній повний текст є у попередніх повідомленнях поточного виклику; використання цих ID дозволено на тих самих умовах. Це не нові докази. Нові блоки подано в excerpts.": "");
     for(let round=0;round<=ORACLE_V03_MAX_TOOL_ROUNDS;round++){
       const started=Date.now(),row={phase,round:round+1,status:"attempted",http_status:null,usage:null,duration_ms:0};calls.push(row);
       const allowTools=Boolean(session)&&options.allowRetrieval!==false&&round<ORACLE_V03_MAX_TOOL_ROUNDS;
@@ -1598,7 +1631,7 @@ function oracleV03MakeModel(env,calls,fetcher=fetch,config=oracleV03FixtureConfi
       try{
         const payload={model:env.ORACLE_V03_MODEL||"gpt-6-luna",instructions:instructions+(session&&!allowTools?(options.allowRetrieval===false?"\nКоригування лише за вже отриманими знаннями; додаткові звернення заборонені.":"\nТехнічний ліміт звернень цієї процедури вичерпано. Заверши її за фактично отриманими знаннями; прямо познач, які потрібні знання не отримано."):""),
           input:session?conversation:JSON.stringify(input),reasoning:{effort:"medium"},text:{format:{type:"json_schema",name:phase==="research"&&["oracle_v03_research_term_patch","oracle_v03_research_graph_patch","oracle_v03_research_compact"].includes(options.schemaName)?options.schemaName:phase==="synthesis"&&options.schemaName==="oracle_v03_synthesis_compact"?options.schemaName:"oracle_v03_"+phase,strict:true,schema}},max_output_tokens:phase==="synthesis"&&options.maxOutputTokens===12000?12000:8000,store:false,truncation:"disabled",
-          ...(session?{include:["reasoning.encrypted_content"],tools:ORACLE_V03_RETRIEVAL_TOOLS,tool_choice:allowTools?"auto":"none",parallel_tool_calls:false}:{})};
+          ...(session?{include:["reasoning.encrypted_content"],tools:compact?ORACLE_V03_COMPACT_RETRIEVAL_TOOLS:ORACLE_V03_RETRIEVAL_TOOLS,tool_choice:allowTools?"auto":"none",parallel_tool_calls:false}:{})};
         if(session?.trace){
           const view=round===0?input.knowledge:JSON.parse(conversation.at(-1).output);
           oracleV03TraceInput(session.trace,row,view,round===0?input.allowed_reference_ids:view.allowed_reference_ids);
@@ -1632,12 +1665,17 @@ function oracleV03MakeModel(env,calls,fetcher=fetch,config=oracleV03FixtureConfi
       let args;try{args=JSON.parse(req.arguments)}catch(e){args=null}
       let result;
       const retrievalStarted=Date.now();
-      if(req.name==="read_material"&&args&&Object.keys(args).length===1)result=await session.read(args.id,phase);
-      else if(req.name==="read_materials"&&args&&Object.keys(args).length===1)result=await session.readMany(args.ids,phase);
-      else if(req.name==="search_corpus"&&args&&Object.keys(args).length===1)result=await session.search(args.query,phase);
+      if(compact&&req.name==="collect_evidence")result=await session.collect(args,phase);
+      else if(!compact&&req.name==="read_material"&&args&&Object.keys(args).length===1)result=await session.read(args.id,phase);
+      else if(!compact&&req.name==="read_materials"&&args&&Object.keys(args).length===1)result=await session.readMany(args.ids,phase);
+      else if(!compact&&req.name==="search_corpus"&&args&&Object.keys(args).length===1)result=await session.search(args.query,phase);
       else result={ok:false,code:"invalid_retrieval_tool_request"};
       if(result.ok&&session.navigation)Object.assign(result,session.navigation(phase,false));
       row.retrieval={operation:req.name,duration_ms:Date.now()-retrievalStarted,status:result.status??(result.ok?"completed":result.code),id:req.name==="read_material"&&config.catalog.has(args?.id)?args.id:null};
+      if(compact&&req.name==="collect_evidence"&&Array.isArray(result.results)&&Array.isArray(result.searches))
+        row.retrieval.batch={reads:result.results.length,searches:result.searches.length,
+          read_completed:result.results.filter(r=>["complete","already_supplied"].includes(r.status)).length,
+          search_completed:result.searches.filter(r=>r.status==="complete").length};
       if(transport){
         const delta=transport.delta(result);result=delta.result;
         if(delta.blocks)row.retrieval.duplicate_evidence={blocks:delta.blocks,characters:delta.characters};
@@ -4211,7 +4249,7 @@ async function oracleV03CompactSmoke(){
       result.diagnostics.failure.step==="research_validation";
   });
   await test("compact_search_origins_preserved",async()=>{
-    const {result,bodies}=await run([{type:"function_call",name:"search_corpus",call_id:"search1",arguments:JSON.stringify({query:"Тестове уточнення"})},fixture(),final()]);
+    const {result,bodies}=await run([{type:"function_call",name:"collect_evidence",call_id:"search1",arguments:JSON.stringify({ids:[],queries:["Тестове уточнення"]})},fixture(),final()]);
     const ctx=JSON.parse(bodies[2].input[0].content);
     return result.ok&&bodies.length===3&&ctx.research.search_queries_not_evidence[0].source_id==="R1"&&ctx.research.search_queries_not_evidence[0].query==="Тестове уточнення";
   });
@@ -4465,7 +4503,7 @@ async function oracleV03ContextTransportSmoke(){
     const input={knowledge:oracleV03ModelEvidence(session.knowledge),allowed_reference_ids:oracleV03ReferenceIds(session.knowledge)};
     const model=oracleV03MakeModel({OPENAI_API_KEY:"synthetic"},calls,async(url,init)=>{
       const n=bodies.push(JSON.parse(init.body));
-      const item=n===1?{type:"function_call",name:"search_corpus",call_id:"search1",arguments:JSON.stringify({query:"Повторний пошук"})}:
+      const item=n===1?{type:"function_call",name:"collect_evidence",call_id:"search1",arguments:JSON.stringify({ids:[],queries:["Повторний пошук"]})}:
         {type:"message",role:"assistant",content:[{type:"output_text",text:"{}"}]};
       return {ok:true,status:200,json:async()=>({status:"completed",output:[item]})};
     },config);
@@ -4480,8 +4518,78 @@ async function oracleV03ContextTransportSmoke(){
   return {ok:checks.every(c=>c.passed),passed:checks.filter(c=>c.passed).length,total:checks.length,checks};
 }
 
+async function oracleV03CombinedRetrievalSmoke(){
+  const checks=[];
+  const test=async(name,fn)=>{try{checks.push({name,passed:await fn()===true})}catch(e){checks.push({name,passed:false,error:String(e.message||e)})}};
+  const config=oracleV03FixtureConfig();
+  const t1="Повний текст першого матеріалу, потрібний для предмета.";
+  const t2="Доказовий фрагмент другого матеріалу.";
+  const t3="Доказовий фрагмент третього матеріалу.";
+  function fixture({failRead=false,failSearch=false}={}){
+    const events=[];
+    const retrieval={lookup:id=>config.catalog.get(id),
+      address:async id=>{events.push("read:"+id);if(failRead)throw Error("test");return {material_id:id,title:"Тест",text:t1}},
+      semantic:async query=>{events.push("search:"+query);if(failSearch&&query==="помилка")throw Error("test");
+        return {hits:[{material_id:"МС-022",filename:"one.pdf",text:t1},{material_id:query==="перший"?"МС-029":"МС-028",filename:query+".pdf",text:query==="перший"?t2:t3}]}}};
+    const trace={reads:[],searches:[],inputs:[],blocks:{}};
+    return {session:oracleV03CreateKnowledgeSession(retrieval,{trace}),events,trace};
+  }
+  await test("combined_read_search_lossless_order_and_provenance",async()=>{
+    const {session,events,trace}=fixture();
+    const r=await session.collect({ids:["МС-022"],queries:["перший","другий"]},"research");
+    const index=oracleV03EvidenceIndex(session.knowledge);
+    return r.ok&&r.status==="complete"&&r.materials[0].blocks[0].evidence_id==="F1-1"&&
+      r.excerpts.map(x=>x.blocks[0].evidence_id).join()==="S1-1,S2-1"&&
+      r.searches.map(x=>x.search_id).join()==="R1,R2"&&r.searches[0].evidence_ids[0]==="S1-1"&&
+      r.searches[1].evidence_ids[0]==="S2-1"&&index.get("F1-1").text===t1&&index.get("S1-1").text===t2&&index.get("S2-1").text===t3&&
+      events.length===3&&trace.searches[0].hits[0].status==="full_already_supplied"&&
+      session.knowledge.researchSearches.get("R2")==="другий";
+  });
+  await test("combined_duplicate_requests_deduplicated",async()=>{
+    const {session,events}=fixture();
+    const r=await session.collect({ids:["МС-022","МС-022"],queries:["перший","перший"]},"research");
+    return r.ok&&events.length===2&&r.results.length===1&&r.searches.length===1&&r.excerpts.length===1;
+  });
+  for(const [name,args] of [["empty",{ids:[],queries:[]}],["extra",{ids:["МС-022"],queries:[],unexpected:true}],["too_many_queries",{ids:[],queries:["a","b","c"]}],["too_many_ids",{ids:Array(13).fill("МС-022"),queries:[]}],["blank_query",{ids:["МС-022"],queries:[" "]}],["invalid_id",{ids:[null],queries:["перший"]}]])
+    await test("combined_rejects_"+name,async()=>{
+      const {session,events}=fixture();const r=await session.collect(args,"research");
+      return !r.ok&&r.code==="invalid_collect_request"&&events.length===0;
+    });
+  await test("combined_partial_read_failure_preserved",async()=>{
+    const {session}=fixture({failRead:true});
+    const r=await session.collect({ids:["МС-022"],queries:["перший"]},"research");
+    return r.ok&&r.status==="partial"&&r.results[0].status==="address_read_failed"&&r.searches[0].status==="complete"&&
+      r.limitations.some(x=>x.code==="address_read_failed")&&r.excerpts.length===2;
+  });
+  await test("combined_partial_search_failure_preserved",async()=>{
+    const {session}=fixture({failSearch:true});
+    const r=await session.collect({ids:["МС-022"],queries:["помилка","перший"]},"research");
+    return r.ok&&r.status==="partial"&&r.searches[0].status==="semantic_search_failed"&&r.searches[1].status==="complete"&&
+      r.searches[0].search_id==="R1"&&r.searches[1].search_id==="R2"&&r.excerpts.length===1;
+  });
+  await test("combined_model_uses_one_round_both_phases",async()=>{
+    for(const phase of ["research","synthesis"]){
+      const {session,trace}=fixture();const calls=[],bodies=[];
+      const model=oracleV03MakeModel({OPENAI_API_KEY:"synthetic"},calls,async(url,init)=>{
+        const n=bodies.push(JSON.parse(init.body));
+        const item=n===1?{type:"function_call",name:"collect_evidence",call_id:"collect1",arguments:JSON.stringify({ids:["МС-022"],queries:["перший","другий"]})}:
+          {type:"message",role:"assistant",content:[{type:"output_text",text:"{}"}]};
+        return {ok:true,status:200,json:async()=>({status:"completed",output:[item]})};
+      },config);
+      const schemaName=phase==="research"?"oracle_v03_research_compact":"oracle_v03_synthesis_compact";
+      await model(phase,"Тест",{knowledge:oracleV03ModelEvidence(session.knowledge),allowed_reference_ids:[]},ORACLE_V03_COMPACT_SCHEMA,session,{schemaName});
+      const output=JSON.parse(bodies[1].input.at(-1).output);
+      if(bodies.length!==2||bodies[0].tools.map(t=>t.name).join()!=="collect_evidence"||
+        !bodies[0].instructions.includes("єдиний інструмент")||calls[0].retrieval.batch.reads!==1||calls[0].retrieval.batch.searches!==2||
+        output.materials.length!==1||output.excerpts.length!==2||trace.inputs[1].evidence.join()!=="F1-1,S1-1,S2-1")return false;
+    }
+    return true;
+  });
+  return {ok:checks.every(c=>c.passed),passed:checks.filter(c=>c.passed).length,total:checks.length,checks};
+}
+
 async function oracleV03AllSmoke(){
-  const suites=[["procedures",oracleV03ProcedureSmoke],["integration",oracleV03IntegrationSmoke],["materials",oracleV03MaterialSmoke],["continuity",oracleV03ContinuitySmoke],["configuration",oracleV03ConfigSmoke],["routing",oracleV03RoutingSmoke],["regression",oracleV03RegressionSmoke],["compact",oracleV03CompactSmoke],["compact_synthesis",oracleV03CompactSynthesisSmoke],["context_transport",oracleV03ContextTransportSmoke]];
+  const suites=[["procedures",oracleV03ProcedureSmoke],["integration",oracleV03IntegrationSmoke],["materials",oracleV03MaterialSmoke],["continuity",oracleV03ContinuitySmoke],["configuration",oracleV03ConfigSmoke],["routing",oracleV03RoutingSmoke],["regression",oracleV03RegressionSmoke],["compact",oracleV03CompactSmoke],["compact_synthesis",oracleV03CompactSynthesisSmoke],["context_transport",oracleV03ContextTransportSmoke],["combined_retrieval",oracleV03CombinedRetrievalSmoke]];
   const groups=[];
   for(const [name,run] of suites){const result=await run();groups.push({name,...result});}
   return {ok:groups.every(g=>g.ok),passed:groups.reduce((n,g)=>n+g.passed,0),total:groups.reduce((n,g)=>n+g.total,0),groups:groups.map(g=>({name:g.name,ok:g.ok,passed:g.passed,total:g.total,failed_checks:g.checks.filter(c=>!c.passed)}))};
