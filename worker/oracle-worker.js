@@ -1971,7 +1971,10 @@ const ORACLE_V03_COMPACT_SCHEMA=oracleV03Obj({
   })},
   gaps:{type:"array",items:oracleV03Obj({issue:oracleV03String,reading_goal:oracleV03String})}
 });
+// K07.8: sufficiency relates to the current intent, not a complete theory.
+const ORACLE_V03_REQUEST_SCOPE_RULE="Межа достатності — конкретний запит користувача, включно з його необхідними передумовами. Прогалиною вважай лише невстановлене положення, без якого неможлива коректна відповідь на цей запит. Не перетворюй супутню невизначеність на обов’язкову частину запиту. Наприклад, пояснення відмінності двох понять не вимагає встановлювати точні просторові межі, якщо це не запитано і не потрібно для самої відмінності. Якщо просторове співвідношення, умова чи наслідок прямо запитані або необхідні для коректного висновку, невирішене питання обов’язково залиш прогалиною. Не приховуй істотної невизначеності та не стверджуй, що весь корпус не містить даних, лише через відсутність даних у прочитаних матеріалах. Суміжні питання пропонуй для поглиблення, а не розгортай у відповіді без потреби.";
 const ORACLE_V03_COMPACT_TASK=[
+  ORACLE_V03_REQUEST_SCOPE_RULE,
   "Перша процедура. Досліди саме предмет поточного запиту з урахуванням його контексту. Поверни лише предмет, мінімально достатні визначальні положення з опорними блоками та невирішені прогалини. Не формуй відповідь, чернетку або опис процесу міркування. subject та gaps є публічними: без приватних даних, службових кодів чи цитат з історії.",
   "Достатність, а не вичерпність: включи кожне положення, без якого відповідь на поставлене питання була б неповною або викривленою. Не додавай суміжні теми, приклади чи повтори лише для повноти. Зберігай визначальні умови, межі, відмінності, послідовність та обґрунтовані переходи у самому змісті statement. Не підміняй послідовність причинністю. Поділяй незалежні твердження, але не відривай висновок від його необхідної передумови.",
   "Звір терміни, їх обсяг і статус із корпусом, перевір передумови запиту, історії та власних пошуків. Не використовуй пошуковий запит як доказ. Розв'язуй суперечності за змістом, а невирішені істотні суперечності фіксуй у gaps. author — пряме авторське положення, deduction — необхідний висновок із прямо названих передумов, hypothesis — припущення чи умовний висновок, external — загальне знання. Для author та deduction потрібні точні evidence_ids блоків, що підтверджують зміст або передумови; external має []. Для hypothesis можна навести опорні блоки.",
@@ -2047,6 +2050,7 @@ function oracleV03CompactSynthesisSchema(review){
     review_decisions:oracleV03Obj(Object.fromEntries(review.review_blocks.map(b=>[b.evidence_id,decision])))});
 }
 const ORACLE_V03_COMPACT_SYNTHESIS_TASK=[
+  ORACLE_V03_REQUEST_SCOPE_RULE,
   ORACLE_V03_SYNTHESIS_TASK.split("\n").slice(0,3).join("\n").replace("в issues","у reason відповідного виправлення"),
   "Незалежно перевір кожне положення research за текстом доказів і перевір, що всі частини запиту, необхідні зв’язки, передумови, авторські терміни, суперечності та межі враховано. Не вважай research правильним автоматично. Звір також усі пропущені положення за research_review та корпусом, за потреби виконай адресне читання.",
   "Сформуй стислу завершену відповідь один раз у statements, у природній послідовності. Кожний text — готовий до публікації самостійний змістовий фрагмент, без службових ID, технічних оцінок чи заголовків без змісту. Worker поєднає їх в абзаци, а gaps додасть наприкінці. Не дублюй той самий зміст. Кожний визначальний claim C... має бути охоплений рівно один раз: включи, виправ або явно обмеж.",
@@ -4322,6 +4326,21 @@ async function oracleV03CompactSynthesisSmoke(){
   });
   const gapText="Межі не встановлено.";
   const withGap=()=>{const v=research();v.gaps=[{issue:gapText,reading_goal:"Встановити межі"}];return v};
+  // Contract regressions: the scope rule is delivered to both independent
+  // procedures, while a real research gap cannot be silently removed.
+  await test("request_scope_rule_in_both_model_calls",async()=>{
+    const {r,bodies}=await run();
+    return r.ok&&bodies.length===2&&bodies.every(b=>b.instructions.includes(ORACLE_V03_REQUEST_SCOPE_RULE));
+  });
+  await test("request_scope_does_not_relax_unresolved_gap_gate",async()=>{
+    const {r}=await run([withGap(),final()]);
+    return !r.ok&&r.error==="synthesis_unresolved_gap";
+  });
+  await test("request_scope_keeps_necessary_gap_visible",async()=>{
+    const f=final();f.gaps=[{text:gapText,excluded_claim_ids:[],research_gap_ids:["G1"]}];
+    const {r}=await run([withGap(),f]);
+    return r.ok&&r.understanding==="limited"&&r.limitations.length===1&&r.answer.endsWith(gapText);
+  });
   for(const [name,mutate,code] of [
     ["hidden_answer",x=>x.answer=statement,"synthesis_compact_shape"],
     ["missing_field",x=>delete x.resolved_gaps,"synthesis_compact_shape"],
