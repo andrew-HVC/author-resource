@@ -41,7 +41,7 @@ jobs:
           };
           const count=x=>Number.isSafeInteger(x)&&x>=0?x:null;
           const code=x=>typeof x==="string"&&/^(?:research|synthesis|assessment|reference|invalid|config|model|openai)_[a-z0-9_]{1,80}$/.test(x)?x:"unclassified";
-          const path=x=>typeof x==="string"&&/^(?:terminology|aspects|claims|relations|gaps|research|assumptions|searches|findings|statements|resolved_gaps|review_decisions|synthesis)(?:\[\d+\]|\.[a-z_]+)*$/.test(x)?x:null;
+          const path=x=>typeof x==="string"&&/^(?:terminology|aspects|claims|relations|gaps|research|assumptions|searches|findings|statements|resolved_gaps|review_decisions|synthesis|result)(?:\[\d+\]|\.[a-z_]+)*$/.test(x)?x:null;
           const ids=x=>(Array.isArray(x)?x:[]).map(r=>r?.id).filter(v=>typeof v==="string"&&/^(?:МС|АТ|СМ|АМ|РМС|ТП|ГР|GR)-\d{2,3}$/.test(v)).slice(0,16);
           const tests=[
             ["economic_potential","Спираючись на МС-057 та МС-084, поясни зв’язок гарантованих майбутніх потреб, економічного потенціалу та інвестиційного поля."],
@@ -51,7 +51,7 @@ jobs:
           try{
             const suite=await request({mode:"all"});
             const cfg=await request({mode:"config-live"});
-            if(suite.ok!==true||suite.total!==493||suite.passed!==493||cfg.ok!==true||
+            if(suite.ok!==true||suite.total!==496||suite.passed!==496||cfg.ok!==true||
               cfg.configuration?.release!=="v03-corpus-20261228-r06"||
               cfg.configuration?.catalog!=="0.3-r06"||cfg.configuration?.catalog_sha1!=="fb7af91caa6ea525d2f5becbbf404258a1781131"||
               cfg.configuration?.methodology_sha1!=="4fcc87e32bae70a29b0a996e8ade47eac937b4f6"||cfg.configuration?.material_count!==189||
@@ -82,6 +82,7 @@ jobs:
                   cached_input_tokens:calls.every(c=>count(c.usage?.cached_input_tokens)!==null)?calls.reduce((n,c)=>n+c.usage.cached_input_tokens,0):null,
                   rounds:calls.slice(0,10).map(c=>({phase:["research","synthesis"].includes(c.phase)?c.phase:null,round:count(c.round),input_tokens:count(c.usage?.input_tokens),cached_input_tokens:count(c.usage?.cached_input_tokens),output_tokens:count(c.usage?.output_tokens),duration_ms:count(c.duration_ms),request_characters:count(c.request_characters),instructions_characters:count(c.context_characters?.instructions),initial_input_characters:count(c.context_characters?.initial_input),latest_retrieval_characters:count(c.context_characters?.latest_retrieval)})),
                   research_repairs:(Array.isArray(d.research_repairs)?d.research_repairs:[]).slice(0,2).map(r=>({code:code(r.code),path:path(r.path),validated:r.status==="validated"})),
+                  reference_repair:d.synthesis_reference_repair?{code:code(d.synthesis_reference_repair.code),path:path(d.synthesis_reference_repair.path),validated:d.synthesis_reference_repair.status==="validated"}:null,
                   synthesis_repair:d.synthesis_repair?{code:code(d.synthesis_repair.code),path:path(d.synthesis_repair.path),validated:d.synthesis_repair.status==="validated"}:null}));
               }catch{console.log(JSON.stringify({test:id,ok:false,error:"transport_or_response_error"}))}
             }
