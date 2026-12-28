@@ -791,8 +791,6 @@ function oracleV03CreateKnowledgeSession(retrieval,{budget=ORACLE_V03_CONTEXT_SA
   const knowledge={materials:[],excerpts:[],unknown_ids:[],omitted_materials:[],material_sizes:[],ranked_ids:[],query_count:0,access_log:[],limitations:[]};
   const config=retrieval.config||oracleV03FixtureConfig();
   Object.defineProperty(knowledge,"catalog",{value:config.catalog,enumerable:false});
-  const searchHistory=[];
-  Object.defineProperty(knowledge,"searchHistory",{value:searchHistory,enumerable:false});
   let chars=0;
   const size=(id,n,full)=>{const x=knowledge.material_sizes.find(m=>m.id===id);if(x){x.characters=n;x.full=full}else knowledge.material_sizes.push({id,characters:n,full})};
   const limit=(code,id=null)=>{if(!knowledge.limitations.some(x=>x.code===code&&x.id===id))knowledge.limitations.push({code,id});return {ok:false,code,id}};
@@ -876,9 +874,6 @@ function oracleV03CreateKnowledgeSession(retrieval,{budget=ORACLE_V03_CONTEXT_SA
     const result=await searchCorpus(await pending,phase,audit);
     if(searchId)result.search_id=searchId;
     if(audit){audit.status=result.ok?"complete":result.code;audit.duration_ms=Date.now()-started}
-    if(typeof query==="string"&&query.trim()&&query.length<=12000){
-      searchHistory.push({phase,query,status:result.ok?"complete":result.code});
-    }
     return result;
   }
   async function searchCorpus({invalid,failed,result:s},phase,audit){
@@ -1635,28 +1630,17 @@ function oracleV03CompactNavigation(value){
     out.navigation_updates_not_evidence=pack(value.navigation_updates_not_evidence);
   return out;
 }
-// K-08.5: a fresh model procedure can see which exact searches have already
-// completed in this request. No semantic search, source or validation is removed.
-function oracleV03SearchHistoryHint(knowledge){
-  const history=knowledge?.searchHistory;
-  if(!Array.isArray(history)||!history.length)return [];
-  // Latest status per exact query. Never conflate different query strings.
-  const latest=new Map();
-  for(const {phase,query,status} of history)latest.set(query,{phase,query,status});
-  return [...latest.values()];
-}
 function oracleV03MakeModel(env,calls,fetcher=fetch,config=oracleV03FixtureConfig()){
   return async(phase,task,input,schema,session=null,options={})=>{
     const compact=session&&["oracle_v03_research_compact","oracle_v03_synthesis_compact"].includes(options.schemaName);
-    const searches=compact?oracleV03SearchHistoryHint(session.knowledge):[];
-    const modelInput=compact?oracleV03CompactNavigation({...input,...(searches.length?{previous_searches_not_evidence:searches}:{})}):input;
+    const modelInput=compact?oracleV03CompactNavigation(input):input;
     let conversation=[{role:"user",content:JSON.stringify(modelInput)}];
     const rules=phase==="research"?ORACLE_V03_RESEARCH_RULES:
       phase==="synthesis"?(options.schemaName==="oracle_v03_synthesis_compact"?ORACLE_V03_RESEARCH_RULES+"\n"+ORACLE_V03_PUBLICATION_RULES:ORACLE_V03_SYNTHESIS_RULES):ORACLE_V03_COMMON_PROCEDURE_RULES;
     const transport=compact?oracleV03EvidenceTransport(input.knowledge):null;
     const effectiveRules=compact?rules.replaceAll("read_materials","collect_evidence").replaceAll("read_material","collect_evidence").replaceAll("search_corpus","collect_evidence"):rules;
     const instructions=config.methodology+"\n"+effectiveRules+"\n"+task+(compact?
-      "\ncollect_evidence — єдиний інструмент добору: ids для адресного читання, queries для цільового пошуку. Об’єднуй усі вже відомі незалежні потреби в одному виклику; не розділяй читання відомих матеріалів і незалежний пошук заради окремих кроків. Можна залишити один масив порожнім. Не розширюй предмет і не повторюй пошук без нової змістової потреби. За потреби в наступних матеріалах, виявлених лише після цього добору, зроби наступний цільовий виклик. Перевір статус кожного результату; failures не є доказом відсутності знань. searches.evidence_ids посилається на фактично передані фрагменти, а matches — лише пошукові підказки. results відображає статуси адресного читання.\nreused_excerpts_not_repeated містить ідентифікатори дослівно тотожних блоків, уже наданих у цій самій процедурі. Їхній повний текст є у попередніх повідомленнях поточного виклику; використання цих ID дозволено на тих самих умовах. Це не нові докази. Нові блоки подано в excerpts.\nУ navigation_not_evidence.items та navigation_updates_not_evidence кожен рядок має порядок [id, title, state, via]; кожна позиція via — [source, kind] або [source, kind, term]. Це ті самі навігаційні підказки, не докази.\nprevious_searches_not_evidence — вже виконані в цьому циклі запити й їхній останній статус. Це не докази. Спершу перевір надані knowledge.materials (повні тексти) і knowledge.excerpts. Не повторюй успішний ідентичний пошук чи читання вже наданого повного матеріалу без конкретної нової потреби. За невстановленої суттєвої ланки виконай потрібний новий цільовий пошук або адресне читання; невдалу операцію можна повторити. Статус complete не означає змістової достатності або вичерпності результатів.": "");
+      "\ncollect_evidence — єдиний інструмент добору: ids для адресного читання, queries для цільового пошуку. Об’єднуй усі вже відомі незалежні потреби в одному виклику; не розділяй читання відомих матеріалів і незалежний пошук заради окремих кроків. Можна залишити один масив порожнім. Не розширюй предмет і не повторюй пошук без нової змістової потреби. За потреби в наступних матеріалах, виявлених лише після цього добору, зроби наступний цільовий виклик. Перевір статус кожного результату; failures не є доказом відсутності знань. searches.evidence_ids посилається на фактично передані фрагменти, а matches — лише пошукові підказки. results відображає статуси адресного читання.\nreused_excerpts_not_repeated містить ідентифікатори дослівно тотожних блоків, уже наданих у цій самій процедурі. Їхній повний текст є у попередніх повідомленнях поточного виклику; використання цих ID дозволено на тих самих умовах. Це не нові докази. Нові блоки подано в excerpts.\nУ navigation_not_evidence.items та navigation_updates_not_evidence кожен рядок має порядок [id, title, state, via]; кожна позиція via — [source, kind] або [source, kind, term]. Це ті самі навігаційні підказки, не докази.": "");
     for(let round=0;round<=ORACLE_V03_MAX_TOOL_ROUNDS;round++){
       const started=Date.now(),row={phase,round:round+1,status:"attempted",http_status:null,usage:null,duration_ms:0};calls.push(row);
       const allowTools=Boolean(session)&&options.allowRetrieval!==false&&round<ORACLE_V03_MAX_TOOL_ROUNDS;
@@ -4744,40 +4728,6 @@ async function oracleV03CombinedRetrievalSmoke(){
     const r=await session.collect({ids:["МС-022"],queries:["помилка","перший"]},"research");
     return r.ok&&r.status==="partial"&&r.searches[0].status==="semantic_search_failed"&&r.searches[1].status==="complete"&&
       r.searches[0].search_id==="R1"&&r.searches[1].search_id==="R2"&&r.excerpts.length===1;
-  });
-  await test("completed_search_history_is_local_exact_and_not_evidence",async()=>{
-    const {session}=fixture();
-    await session.search("перший","initial");
-    await session.search("другий","research");
-    await session.search("перший","synthesis");
-    const history=oracleV03SearchHistoryHint(session.knowledge);
-    return JSON.stringify(history)===JSON.stringify([{phase:"synthesis",query:"перший",status:"complete"},{phase:"research",query:"другий",status:"complete"}])&&
-      !Object.hasOwn(oracleV03ModelEvidence(session.knowledge),"searchHistory")&&
-      !oracleV03SearchHistoryHint(fixture().session.knowledge).length;
-  });
-  await test("failed_search_status_is_not_complete_and_retry_allowed",async()=>{
-    const {session,events}=fixture({failSearch:true});
-    await session.search("помилка","initial");
-    await session.search("помилка","research");
-    return oracleV03SearchHistoryHint(session.knowledge)[0].status==="semantic_search_failed"&&events.filter(x=>x==="search:помилка").length===2;
-  });
-  await test("search_history_preserves_evidence_and_independent_retrieval",async()=>{
-    const {session}=fixture(),bodies=[],calls=[];
-    await session.search("перший","initial");
-    const model=oracleV03MakeModel({OPENAI_API_KEY:"synthetic"},calls,async(url,init)=>{
-      const n=bodies.push(JSON.parse(init.body));
-      const item=n===1?{type:"function_call",name:"collect_evidence",call_id:"collect1",arguments:JSON.stringify({ids:["МС-022"],queries:["другий"]})}:{type:"message",role:"assistant",content:[{type:"output_text",text:"{}"}]};
-      return {ok:true,status:200,json:async()=>({status:"completed",output:[item]})};
-    },config);
-    const input={input:{question:"Тест",history:[]},knowledge:oracleV03ModelEvidence(session.knowledge),allowed_reference_ids:oracleV03ReferenceIds(session.knowledge)};
-    const originalKnowledge=JSON.stringify(input.knowledge);
-    await model("research","Тест",input,ORACLE_V03_COMPACT_SCHEMA,session,{schemaName:"oracle_v03_research_compact"});
-    await model("synthesis","Тест",{...input,knowledge:oracleV03ModelEvidence(session.knowledge),allowed_reference_ids:oracleV03ReferenceIds(session.knowledge)},ORACLE_V03_COMPACT_SYNTHESIS_SCHEMA,session,{schemaName:"oracle_v03_synthesis_compact"});
-    const first=JSON.parse(bodies[0].input[0].content),last=JSON.parse(bodies[2].input[0].content);
-    return bodies.length===3&&first.previous_searches_not_evidence.length===1&&first.previous_searches_not_evidence[0].phase==="initial"&&
-      JSON.stringify(first.knowledge)===originalKnowledge&&last.previous_searches_not_evidence.map(x=>x.query).join()==="перший,другий"&&
-      bodies[2].instructions.includes("Статус complete не означає змістової достатності")&&bodies[2].tool_choice==="auto"&&
-      last.knowledge.materials[0].blocks[0].text===t1;
   });
   await test("combined_model_uses_one_round_both_phases",async()=>{
     for(const phase of ["research","synthesis"]){
