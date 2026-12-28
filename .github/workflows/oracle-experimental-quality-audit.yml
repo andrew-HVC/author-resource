@@ -1,0 +1,82 @@
+name: Oracle experimental K07.7 quality audit
+on:
+  push:
+    branches: [oracle-strategic-0.1]
+    paths:
+      - .github/workflows/oracle-experimental-quality-audit.yml
+permissions:
+  contents: read
+concurrency:
+  group: oracle-api-experimental
+  cancel-in-progress: false
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/oracle-strategic-0.1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    environment: oracle-experimental
+    steps:
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - name: Guarded single public-question audit (encrypted output)
+        env:
+          ORACLE_TEST_TOKEN: ${{ secrets.ORACLE_TEST_TOKEN }}
+        run: |
+          node --input-type=module <<'NODE'
+          import { randomBytes, createCipheriv, publicEncrypt, constants } from 'node:crypto';
+          const publicKey = `-----BEGIN PUBLIC KEY-----
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEArUMWJYC5MLGcuE2QNEaC
+          ZoR7m7LNUf+KJ/MHp35tcsKSqUAW0gUDScf/ZtWDgyo8fRJBPcrP7fWwhtHyooMa
+          ClkuL8CSnNl9bW0bSzcpF70p+zv7cxHXEmSlKM8FnjUGnWV8O1lUiUb0vcNMANMe
+          I3KbFnP04ybgGagmJg+9UJidgK4CYr/Tp54+7krsYXUfW2hjomxpdjvaWk9M+8fD
+          JkqPlM+A+5B5WFBdHNN8285GF01nTpX4e8oIZhW6PjMJJvtyAhrPEhg5x9Hpi8Nq
+          2Y7GooATeO78UE4hCaX0of+qoYtNLputBtott6E7n5/nD0koQ5D4XYh5gsjSIBYk
+          x0gEifiHK2nbO8UD9CEDqka/zzWVTrTuIFXENv3eoGBJ2LP2UgBZcBNfPF5da+4u
+          4fV85/MJsz77ebRRuP4MIp8Qj/7Dp1xHGx6N+PvpdUwA7jRH/X6f0/oxcfqxeQ/b
+          GUjCXesGcqPW/3+Z2ovxYdsGoRmr6cWylgEBTnp+u6ZlAgMBAAE=
+          -----END PUBLIC KEY-----`;
+          const endpoint = 'https://oracle-api-experimental.andrewdonenko.workers.dev/test/procedures-v03';
+          const token = process.env.ORACLE_TEST_TOKEN;
+          const list=x=>Array.isArray(x)?x:[];
+          const id=x=>typeof x==='string'&&/^(?:МС|АТ|СМ|АМ|РМС|ТП|ГР|GR)-\d{2,3}$/.test(x)?x:null;
+          const tally=(items,field,allowed)=>Object.fromEntries(allowed.map(v=>[v,list(items).filter(r=>r?.[field]===v).length]));
+          const question='Що таке агрозона та стаціонарне мультикультурне поле у Моделі середовища? Чим відрізняється агрозона від зони агронавантаження?';
+          function report(live){
+            const d=live.diagnostics||{}, k=d.knowledge||{}, r=d.sufficiency?.research||{}, s=d.sufficiency?.synthesis||{};
+            const calls=list(d.calls), count=x=>Number.isSafeInteger(x)&&x>=0?x:null;
+            const metadata={ok:live.ok===true,understanding:['sufficient','limited'].includes(live.understanding)?live.understanding:null,
+              research_gaps:list(r.gaps).length,final_gaps:list(live.limitations).length,findings:list(r.claims).length,
+              coverage:tally(s.coverage,'status',['included','revised','excluded']),
+              review:tally(s.review_decisions,'status',['used','redundant','outside','gap']),
+              full_ids:list(k.full_ids).map(id).filter(Boolean),omitted_ids:list(k.omitted_materials).map(id).filter(Boolean),
+              limitations:tally(k.limitations,'code',['technical_context_capacity','address_read_failed','incomplete_address_content','unknown_material']),
+              capacity:{characters:count(k.capacity?.characters),safety_ceiling:count(k.capacity?.safety_ceiling)},
+              query_count:count(k.query_count),excerpts:count(k.excerpt_count),model_calls:count(d.timing?.model_calls),duration_ms:count(d.duration_ms),
+              input_tokens:calls.reduce((n,c)=>n+(count(c.usage?.input_tokens)||0),0),output_tokens:calls.reduce((n,c)=>n+(count(c.usage?.output_tokens)||0),0),
+              sources:list(live.sources).map(x=>id(x?.id)).filter(Boolean)};
+            // Only final user-facing answer, explicitly visible limitations, and non-text metadata.
+            const result={question,answer:live.ok===true&&typeof live.answer==='string'?live.answer:null,
+              limitations:list(live.limitations).filter(x=>typeof x==='string'),metadata};
+            const key=randomBytes(32),iv=randomBytes(12),cipher=createCipheriv('aes-256-gcm',key,iv);
+            const encrypted=Buffer.concat([cipher.update(JSON.stringify(result),'utf8'),cipher.final()]);
+            const b64=b=>b.toString('base64');
+            const envelope={v:1,key:b64(publicEncrypt({key:publicKey,padding:constants.RSA_PKCS1_OAEP_PADDING,oaepHash:'sha256'},key)),iv:b64(iv),tag:b64(cipher.getAuthTag()),data:b64(encrypted)};
+            return {metadata,envelope};
+          }
+          async function request(body){
+            const response=await fetch(endpoint,{method:'POST',redirect:'error',cache:'no-store',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(180000)});
+            if(!response.ok)throw Error('http'); return response.json();
+          }
+          try{
+            if(!token)throw Error('authorization');
+            const suite=await request({mode:'all'}),cfg=await request({mode:'config-live'});
+            if(suite.ok!==true||suite.total!==470||suite.passed!==470||cfg.ok!==true||cfg.configuration?.release!=='v03-corpus-20261223-r05'||cfg.inventory?.expected!==106||cfg.inventory?.actual!==106||cfg.inventory?.store_status!=='completed'||cfg.inventory?.missing?.length!==0||cfg.inventory?.extra?.length!==0||cfg.inventory?.not_completed?.length!==0)throw Error('preflight');
+            console.log('PREFLIGHT 470/470, 106/106');
+            const live=await request({mode:'live',question,history:[]});
+            const {metadata,envelope}=report(live);
+            console.log('QUALITY_METADATA '+JSON.stringify(metadata));
+            console.log('QUALITY_ENCRYPTED '+JSON.stringify(envelope));
+            if(!live.ok)process.exitCode=1;
+          }catch{console.log('Audit stopped: authorization, preflight or transport error.');process.exitCode=1;}
+          NODE
