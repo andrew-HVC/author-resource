@@ -1630,49 +1630,17 @@ function oracleV03CompactNavigation(value){
     out.navigation_updates_not_evidence=pack(value.navigation_updates_not_evidence);
   return out;
 }
-// K-08.4: only the wire representation changes. Every evidence row retains
-// its explicit ID, exact text, parent material, order and other metadata.
-// The Worker continues to use the original objects for all validation.
-function oracleV03PackEvidence(value){
-  let saved=0,blocks=0;
-  const packSource=source=>{
-    if(!source||!Array.isArray(source.blocks))return source;
-    const rows=source.blocks.map(b=>{
-      if(!b||Object.keys(b).length!==2||typeof b.evidence_id!=="string"||typeof b.text!=="string")return b;
-      const row=[b.evidence_id,b.text];
-      saved+=JSON.stringify(b).length-JSON.stringify(row).length;
-      blocks++;
-      return row;
-    });
-    return {...source,blocks:rows};
-  };
-  const packView=view=>{
-    const out={...view};
-    for(const field of ["materials","excerpts"])if(Array.isArray(view[field]))out[field]=view[field].map(packSource);
-    if(view.material)out.material=packSource(view.material);
-    return out;
-  };
-  const out=packView(value);
-  if(value.knowledge)out.knowledge=packView(value.knowledge);
-  return {value:out,saved,blocks};
-}
-function oracleV03PackModelInput(input){
-  const packed=oracleV03PackEvidence(oracleV03CompactNavigation(input));
-  return packed;
-}
 function oracleV03MakeModel(env,calls,fetcher=fetch,config=oracleV03FixtureConfig()){
   return async(phase,task,input,schema,session=null,options={})=>{
     const compact=session&&["oracle_v03_research_compact","oracle_v03_synthesis_compact"].includes(options.schemaName);
-    const packedInput=compact?oracleV03PackModelInput(input):null;
-    const modelInput=packedInput?packedInput.value:input;
-    let latestEvidenceSavings=0,latestRetrievalView=null;
+    const modelInput=compact?oracleV03CompactNavigation(input):input;
     let conversation=[{role:"user",content:JSON.stringify(modelInput)}];
     const rules=phase==="research"?ORACLE_V03_RESEARCH_RULES:
       phase==="synthesis"?(options.schemaName==="oracle_v03_synthesis_compact"?ORACLE_V03_RESEARCH_RULES+"\n"+ORACLE_V03_PUBLICATION_RULES:ORACLE_V03_SYNTHESIS_RULES):ORACLE_V03_COMMON_PROCEDURE_RULES;
     const transport=compact?oracleV03EvidenceTransport(input.knowledge):null;
     const effectiveRules=compact?rules.replaceAll("read_materials","collect_evidence").replaceAll("read_material","collect_evidence").replaceAll("search_corpus","collect_evidence"):rules;
     const instructions=config.methodology+"\n"+effectiveRules+"\n"+task+(compact?
-      "\ncollect_evidence — єдиний інструмент добору: ids для адресного читання, queries для цільового пошуку. Об’єднуй усі вже відомі незалежні потреби в одному виклику; не розділяй читання відомих матеріалів і незалежний пошук заради окремих кроків. Можна залишити один масив порожнім. Не розширюй предмет і не повторюй пошук без нової змістової потреби. За потреби в наступних матеріалах, виявлених лише після цього добору, зроби наступний цільовий виклик. Перевір статус кожного результату; failures не є доказом відсутності знань. searches.evidence_ids посилається на фактично передані фрагменти, а matches — лише пошукові підказки. results відображає статуси адресного читання.\nreused_excerpts_not_repeated містить ідентифікатори дослівно тотожних блоків, уже наданих у цій самій процедурі. Їхній повний текст є у попередніх повідомленнях поточного виклику; використання цих ID дозволено на тих самих умовах. Це не нові докази. Нові блоки подано в excerpts.\nУ navigation_not_evidence.items та navigation_updates_not_evidence кожен рядок має порядок [id, title, state, via]; кожна позиція via — [source, kind] або [source, kind, term]. Це ті самі навігаційні підказки, не докази.\nУ blocks доказовий рядок [evidence_id, text] містить точний ID та дослівний текст; можливі також об’єкти з цими полями. Належність до матеріалу і порядок незмінні.": "");
+      "\ncollect_evidence — єдиний інструмент добору: ids для адресного читання, queries для цільового пошуку. Об’єднуй усі вже відомі незалежні потреби в одному виклику; не розділяй читання відомих матеріалів і незалежний пошук заради окремих кроків. Можна залишити один масив порожнім. Не розширюй предмет і не повторюй пошук без нової змістової потреби. За потреби в наступних матеріалах, виявлених лише після цього добору, зроби наступний цільовий виклик. Перевір статус кожного результату; failures не є доказом відсутності знань. searches.evidence_ids посилається на фактично передані фрагменти, а matches — лише пошукові підказки. results відображає статуси адресного читання.\nreused_excerpts_not_repeated містить ідентифікатори дослівно тотожних блоків, уже наданих у цій самій процедурі. Їхній повний текст є у попередніх повідомленнях поточного виклику; використання цих ID дозволено на тих самих умовах. Це не нові докази. Нові блоки подано в excerpts.\nУ navigation_not_evidence.items та navigation_updates_not_evidence кожен рядок має порядок [id, title, state, via]; кожна позиція via — [source, kind] або [source, kind, term]. Це ті самі навігаційні підказки, не докази.": "");
     for(let round=0;round<=ORACLE_V03_MAX_TOOL_ROUNDS;round++){
       const started=Date.now(),row={phase,round:round+1,status:"attempted",http_status:null,usage:null,duration_ms:0};calls.push(row);
       const allowTools=Boolean(session)&&options.allowRetrieval!==false&&round<ORACLE_V03_MAX_TOOL_ROUNDS;
@@ -1682,15 +1650,14 @@ function oracleV03MakeModel(env,calls,fetcher=fetch,config=oracleV03FixtureConfi
           input:session?conversation:JSON.stringify(input),reasoning:{effort:"medium"},text:{format:{type:"json_schema",name:phase==="research"&&["oracle_v03_research_term_patch","oracle_v03_research_graph_patch","oracle_v03_research_compact"].includes(options.schemaName)?options.schemaName:phase==="synthesis"&&options.schemaName==="oracle_v03_synthesis_compact"?options.schemaName:"oracle_v03_"+phase,strict:true,schema}},max_output_tokens:phase==="synthesis"&&options.maxOutputTokens===12000?12000:8000,store:false,truncation:"disabled",
           ...(session?{include:["reasoning.encrypted_content"],tools:compact?ORACLE_V03_COMPACT_RETRIEVAL_TOOLS:ORACLE_V03_RETRIEVAL_TOOLS,tool_choice:allowTools?"auto":"none",parallel_tool_calls:false}:{})};
         if(session?.trace){
-          const view=round===0?input.knowledge:latestRetrievalView;
+          const view=round===0?input.knowledge:JSON.parse(conversation.at(-1).output);
           oracleV03TraceInput(session.trace,row,view,round===0?input.allowed_reference_ids:view.allowed_reference_ids);
         }
         const body=JSON.stringify(payload);
         if(compact){
           row.request_characters=body.length;
           row.context_characters={instructions:payload.instructions.length,input:JSON.stringify(payload.input).length,
-            initial_input:conversation[0].content.length,latest_retrieval:round?conversation.at(-1).output.length:0,
-            initial_evidence_saved_characters:packedInput.saved,latest_evidence_saved_characters:latestEvidenceSavings};
+            initial_input:conversation[0].content.length,latest_retrieval:round?conversation.at(-1).output.length:0};
         }
         const response=await fetcher("https://api.openai.com/v1/responses",{method:"POST",headers:{Authorization:"Bearer "+env.OPENAI_API_KEY,"Content-Type":"application/json"},body});
         row.http_status=response.status;data=await response.json();
@@ -1737,10 +1704,7 @@ function oracleV03MakeModel(env,calls,fetcher=fetch,config=oracleV03FixtureConfi
         if(delta.blocks)row.retrieval.duplicate_evidence={blocks:delta.blocks,characters:delta.characters};
       }
       // Preserve all response items (including encrypted reasoning) for stateless continuation.
-      latestRetrievalView=result;
-      const packedResult=compact?oracleV03PackModelInput(result):null;
-      latestEvidenceSavings=packedResult?.saved??0;
-      conversation.push(...output,{type:"function_call_output",call_id:req.call_id,output:JSON.stringify(packedResult?packedResult.value:result)});
+      conversation.push(...output,{type:"function_call_output",call_id:req.call_id,output:JSON.stringify(compact?oracleV03CompactNavigation(result):result)});
     }
     throw Error("procedure_continuation_exhausted");
   };
@@ -4644,34 +4608,12 @@ async function oracleV03ContextTransportSmoke(){
       const first=JSON.parse(bodies[0].input[0].content),last=JSON.parse(bodies[1].input.at(-1).output);
       return JSON.stringify(decode(first.navigation_not_evidence.items))===JSON.stringify(navItems)&&
         JSON.stringify(decode(last.navigation_updates_not_evidence))===JSON.stringify(navItems.slice(1))&&
-        JSON.stringify(first.knowledge)===JSON.stringify(oracleV03PackEvidence(input.knowledge).value)&&JSON.stringify(last.excerpts)===JSON.stringify(oracleV03PackEvidence({excerpts:[b]}).value.excerpts)&&
+        JSON.stringify(first.knowledge)===JSON.stringify(input.knowledge)&&JSON.stringify(last.excerpts)===JSON.stringify([b])&&
         calls[0].usage.cached_input_tokens===40&&calls[0].context_characters.latest_retrieval===0&&
-        calls[0].context_characters.initial_evidence_saved_characters===oracleV03PackEvidence(input.knowledge).saved&&calls[1].context_characters.latest_evidence_saved_characters===oracleV03PackEvidence({excerpts:[b]}).saved&&
         calls[1].context_characters.latest_retrieval===bodies[1].input.at(-1).output.length&&
         bodies[0].instructions.includes("[id, title, state, via]");
     });
   }
-  await test("evidence_wire_lossless_exact_text_and_metadata",()=>{
-    const original={knowledge:{materials:[{id:"МС-022",title:"Тест",blocks:[{evidence_id:"F1-1",text:"  Рядок\n\n'цитата' — текст.  "},{evidence_id:"F1-2",text:"Другий"}]}],excerpts:[a]},allowed_reference_ids:[a.id],navigation_not_evidence:{items:navItems}};
-    const before=JSON.stringify(original),p=oracleV03PackEvidence(original),unpack=source=>({...source,blocks:source.blocks.map(([evidence_id,text])=>({evidence_id,text}))});
-    const restored={...p.value,knowledge:{...p.value.knowledge,materials:p.value.knowledge.materials.map(unpack),excerpts:p.value.knowledge.excerpts.map(unpack)}};
-    return JSON.stringify(restored)===before&&JSON.stringify(original)===before&&p.blocks===3&&p.saved===before.length-JSON.stringify(p.value).length;
-  });
-  await test("evidence_wire_retrieval_keeps_provenance_and_different_ids",()=>{
-    const raw={materials:[{id:"МС-022",complete_parsed_content:true,blocks:[{evidence_id:"F1-1",text:first}]}],material:{id:"МС-019",blocks:[{evidence_id:"F2-1",text:first}]},excerpts:[a,{...a,id:"МС-029",blocks:[{evidence_id:"S2-1",text:first}]}],searches:[{evidence_ids:["S1-1","S2-1"]}],reused_excerpts_not_repeated:[{id:a.id,evidence_ids:["S1-2"]}],allowed_reference_ids:[a.id,"МС-029"]};
-    const packed=oracleV03PackEvidence(raw);
-    return packed.blocks===4&&packed.value.materials[0].complete_parsed_content&&packed.value.material.blocks[0].join("|")==="F2-1|"+first&&packed.value.excerpts[1].blocks[0].join("|")==="S2-1|"+first&&packed.value.searches===raw.searches&&packed.value.reused_excerpts_not_repeated===raw.reused_excerpts_not_repeated&&packed.value.allowed_reference_ids===raw.allowed_reference_ids;
-  });
-  await test("evidence_wire_preserves_unknown_metadata_in_blocks",()=>{
-    const block={evidence_id:"F1-1",text:first,future_field:"preserve"};
-    const p=oracleV03PackEvidence({materials:[{id:"МС-022",blocks:[block]}]});
-    return p.value.materials[0].blocks[0]===block&&p.saved===0&&p.blocks===0;
-  });
-  await test("evidence_wire_large_fixture_reduces_only_structure",()=>{
-    const raw={materials:[{id:"МС-022",blocks:Array.from({length:150},(_,i)=>({evidence_id:"F1-"+(i+1),text:first.repeat(25)}))}]};
-    const p=oracleV03PackEvidence(raw);
-    return p.saved===JSON.stringify(raw).length-JSON.stringify(p.value).length&&p.saved>=3000&&p.blocks===150;
-  });
   await test("transport_repeated_excerpt_keeps_ids_and_matches",()=>{
     const t=oracleV03EvidenceTransport({excerpts:[a]});
     const raw={ok:true,matches:[{id:a.id,score:0.9}],excerpts:[a,b],allowed_reference_ids:[a.id,b.id],limitations:[]};
@@ -4730,7 +4672,7 @@ async function oracleV03ContextTransportSmoke(){
     await model("research","Тест",input,ORACLE_V03_COMPACT_SCHEMA,session,{schemaName:"oracle_v03_research_compact"});
     const output=JSON.parse(bodies[1].input.at(-1).output);
     return bodies.length===2&&output.excerpts.length===0&&output.reused_excerpts_not_repeated[0].evidence_ids[0]==="S1-1"&&
-      JSON.parse(bodies[1].input[0].content).knowledge.excerpts[0].blocks[0][1]===first&&
+      JSON.parse(bodies[1].input[0].content).knowledge.excerpts[0].blocks[0].text===first&&
       oracleV03EvidenceIndex(session.knowledge).get("S1-1").text===first&&
       trace.inputs[1].evidence.includes("S1-1")&&calls[0].retrieval.duplicate_evidence.characters===first.length&&
       calls[1].request_characters>0&&bodies[1].instructions.includes("reused_excerpts_not_repeated");
