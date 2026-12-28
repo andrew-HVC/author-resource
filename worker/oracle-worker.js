@@ -1614,16 +1614,33 @@ function oracleV03EvidenceTransport(initial){
   }
   return {delta};
 }
+// K-08.1: encode only navigation hints at the model boundary, losslessly.
+// Keep original evidence, ranking, source IDs, state, relationship kinds,
+// terminology and administrative trace intact. Fixed tuple columns avoid
+// repeating the same JSON property names hundreds of times.
+function oracleV03CompactNavigation(value){
+  const pack=items=>items.map(({id,title,state,via})=>[id,title,state,
+    via.map(v=>Object.hasOwn(v,"term")?[v.source,v.kind,v.term]:[v.source,v.kind])]);
+  const out={...value};
+  if(value.navigation_not_evidence){
+    const {items,...rest}=value.navigation_not_evidence;
+    out.navigation_not_evidence={...rest,items:pack(items)};
+  }
+  if(Array.isArray(value.navigation_updates_not_evidence))
+    out.navigation_updates_not_evidence=pack(value.navigation_updates_not_evidence);
+  return out;
+}
 function oracleV03MakeModel(env,calls,fetcher=fetch,config=oracleV03FixtureConfig()){
   return async(phase,task,input,schema,session=null,options={})=>{
-    let conversation=[{role:"user",content:JSON.stringify(input)}];
+    const compact=session&&["oracle_v03_research_compact","oracle_v03_synthesis_compact"].includes(options.schemaName);
+    const modelInput=compact?oracleV03CompactNavigation(input):input;
+    let conversation=[{role:"user",content:JSON.stringify(modelInput)}];
     const rules=phase==="research"?ORACLE_V03_RESEARCH_RULES:
       phase==="synthesis"?(options.schemaName==="oracle_v03_synthesis_compact"?ORACLE_V03_RESEARCH_RULES+"\n"+ORACLE_V03_PUBLICATION_RULES:ORACLE_V03_SYNTHESIS_RULES):ORACLE_V03_COMMON_PROCEDURE_RULES;
-    const compact=session&&["oracle_v03_research_compact","oracle_v03_synthesis_compact"].includes(options.schemaName);
     const transport=compact?oracleV03EvidenceTransport(input.knowledge):null;
     const effectiveRules=compact?rules.replaceAll("read_materials","collect_evidence").replaceAll("read_material","collect_evidence").replaceAll("search_corpus","collect_evidence"):rules;
     const instructions=config.methodology+"\n"+effectiveRules+"\n"+task+(compact?
-      "\ncollect_evidence — єдиний інструмент добору: ids для адресного читання, queries для цільового пошуку. Об’єднуй усі вже відомі незалежні потреби в одному виклику; не розділяй читання відомих матеріалів і незалежний пошук заради окремих кроків. Можна залишити один масив порожнім. Не розширюй предмет і не повторюй пошук без нової змістової потреби. За потреби в наступних матеріалах, виявлених лише після цього добору, зроби наступний цільовий виклик. Перевір статус кожного результату; failures не є доказом відсутності знань. searches.evidence_ids посилається на фактично передані фрагменти, а matches — лише пошукові підказки. results відображає статуси адресного читання.\nreused_excerpts_not_repeated містить ідентифікатори дослівно тотожних блоків, уже наданих у цій самій процедурі. Їхній повний текст є у попередніх повідомленнях поточного виклику; використання цих ID дозволено на тих самих умовах. Це не нові докази. Нові блоки подано в excerpts.": "");
+      "\ncollect_evidence — єдиний інструмент добору: ids для адресного читання, queries для цільового пошуку. Об’єднуй усі вже відомі незалежні потреби в одному виклику; не розділяй читання відомих матеріалів і незалежний пошук заради окремих кроків. Можна залишити один масив порожнім. Не розширюй предмет і не повторюй пошук без нової змістової потреби. За потреби в наступних матеріалах, виявлених лише після цього добору, зроби наступний цільовий виклик. Перевір статус кожного результату; failures не є доказом відсутності знань. searches.evidence_ids посилається на фактично передані фрагменти, а matches — лише пошукові підказки. results відображає статуси адресного читання.\nreused_excerpts_not_repeated містить ідентифікатори дослівно тотожних блоків, уже наданих у цій самій процедурі. Їхній повний текст є у попередніх повідомленнях поточного виклику; використання цих ID дозволено на тих самих умовах. Це не нові докази. Нові блоки подано в excerpts.\nУ navigation_not_evidence.items та navigation_updates_not_evidence кожен рядок має порядок [id, title, state, via]; кожна позиція via — [source, kind] або [source, kind, term]. Це ті самі навігаційні підказки, не докази.": "");
     for(let round=0;round<=ORACLE_V03_MAX_TOOL_ROUNDS;round++){
       const started=Date.now(),row={phase,round:round+1,status:"attempted",http_status:null,usage:null,duration_ms:0};calls.push(row);
       const allowTools=Boolean(session)&&options.allowRetrieval!==false&&round<ORACLE_V03_MAX_TOOL_ROUNDS;
@@ -1637,11 +1654,17 @@ function oracleV03MakeModel(env,calls,fetcher=fetch,config=oracleV03FixtureConfi
           oracleV03TraceInput(session.trace,row,view,round===0?input.allowed_reference_ids:view.allowed_reference_ids);
         }
         const body=JSON.stringify(payload);
-        if(compact)row.request_characters=body.length;
+        if(compact){
+          row.request_characters=body.length;
+          row.context_characters={instructions:payload.instructions.length,input:JSON.stringify(payload.input).length,
+            initial_input:conversation[0].content.length,latest_retrieval:round?conversation.at(-1).output.length:0};
+        }
         const response=await fetcher("https://api.openai.com/v1/responses",{method:"POST",headers:{Authorization:"Bearer "+env.OPENAI_API_KEY,"Content-Type":"application/json"},body});
         row.http_status=response.status;data=await response.json();
         if(!response.ok){row.status="http_error";row.error_code=typeof data?.error?.code==="string"?data.error.code:null;row.error_param=typeof data?.error?.param==="string"?data.error.param.slice(0,120):null;if(["context_length_exceeded","context_window_exceeded","input_too_long"].includes(row.error_code)||(/context (?:length|window)|maximum context length/i.test(String(data?.error?.message||""))&&response.status===400))throw Error("dialogue_context_capacity");throw Error(phase+"_http_"+response.status)}
         row.status=data.status||"unknown";row.usage={input_tokens:data.usage?.input_tokens??null,output_tokens:data.usage?.output_tokens??null};
+        if(Number.isSafeInteger(data.usage?.input_tokens_details?.cached_tokens)&&data.usage.input_tokens_details.cached_tokens>=0)
+          row.usage.cached_input_tokens=data.usage.input_tokens_details.cached_tokens;
         if(data.status!=="completed"){
           const reason=data.incomplete_details?.reason;
           row.incomplete_reason=["max_output_tokens","content_filter"].includes(reason)?reason:"unknown";
@@ -1681,7 +1704,7 @@ function oracleV03MakeModel(env,calls,fetcher=fetch,config=oracleV03FixtureConfi
         if(delta.blocks)row.retrieval.duplicate_evidence={blocks:delta.blocks,characters:delta.characters};
       }
       // Preserve all response items (including encrypted reasoning) for stateless continuation.
-      conversation.push(...output,{type:"function_call_output",call_id:req.call_id,output:JSON.stringify(result)});
+      conversation.push(...output,{type:"function_call_output",call_id:req.call_id,output:JSON.stringify(compact?oracleV03CompactNavigation(result):result)});
     }
     throw Error("procedure_continuation_exhausted");
   };
@@ -4471,6 +4494,50 @@ async function oracleV03ContextTransportSmoke(){
   const second="Другий самостійний доказ.";
   const excerpt=(id,text,block)=>({id,filename:"article.pdf",score:0.8,blocks:[{evidence_id:block,text}]});
   const a=excerpt("МС-022",first,"S1-1"),b=excerpt("МС-029",second,"S2-1");
+  const navItems=[
+    {id:"МС-022",title:"Екологічний каркас",state:"unread",via:[{source:"МС-019",kind:"explicit"},{source:"АТ-132",kind:"term_match",term:"екологічний каркас"}]},
+    {id:"МС-029",title:"Транспортна система",state:"excerpt",via:[{source:"МС-022",kind:"range"}]},
+    {id:"МС-019",title:"Зонування",state:"full",via:[]}
+  ];
+  const decode=items=>items.map(([id,title,state,via])=>({id,title,state,via:via.map(([source,kind,term])=>({source,kind,...(term!==undefined?{term}:{})}))}));
+  await test("navigation_tuple_encoding_lossless_order_and_states",()=>{
+    const raw={navigation_not_evidence:{usage:"Підказки",items:navItems},navigation_updates_not_evidence:navItems.slice(1),knowledge:{excerpts:[a]},allowed_reference_ids:[a.id]};
+    const before=JSON.stringify(raw),packed=oracleV03CompactNavigation(raw);
+    return JSON.stringify(decode(packed.navigation_not_evidence.items))===JSON.stringify(navItems)&&
+      JSON.stringify(decode(packed.navigation_updates_not_evidence))===JSON.stringify(navItems.slice(1))&&
+      packed.navigation_not_evidence.usage===raw.navigation_not_evidence.usage&&packed.knowledge===raw.knowledge&&
+      packed.allowed_reference_ids===raw.allowed_reference_ids&&JSON.stringify(raw)===before;
+  });
+  await test("navigation_tuple_encoding_reduces_repeated_structure",()=>{
+    const items=Array.from({length:80},(_,i)=>({...navItems[0],id:"МС-"+String(i+1).padStart(3,"0")}));
+    const raw={navigation_not_evidence:{usage:"Підказки",items}};
+    const packed=oracleV03CompactNavigation(raw);
+    return JSON.stringify(packed).length<JSON.stringify(raw).length*0.8&&JSON.stringify(decode(packed.navigation_not_evidence.items))===JSON.stringify(items);
+  });
+  await test("navigation_tuple_encoding_does_not_modify_evidence_without_hints",()=>{
+    const raw={knowledge:{materials:[a]},allowed_reference_ids:[a.id]};
+    return JSON.stringify(oracleV03CompactNavigation(raw))===JSON.stringify(raw);
+  });
+  for(const [phase,schemaName,schema] of [["research","oracle_v03_research_compact",ORACLE_V03_COMPACT_SCHEMA],["synthesis","oracle_v03_synthesis_compact",ORACLE_V03_COMPACT_SYNTHESIS_SCHEMA]]){
+    await test("navigation_wire_and_metrics_"+phase,async()=>{
+      const config=oracleV03FixtureConfig(),calls=[],bodies=[];
+      const session={knowledge:{},collect:async()=>({ok:true,results:[],searches:[],excerpts:[b],allowed_reference_ids:[a.id,b.id]}),navigation:()=>({navigation_updates_not_evidence:navItems.slice(1)})};
+      const model=oracleV03MakeModel({OPENAI_API_KEY:"synthetic"},calls,async(url,init)=>{
+        const n=bodies.push(JSON.parse(init.body));
+        const item=n===1?{type:"function_call",name:"collect_evidence",call_id:"collect1",arguments:JSON.stringify({ids:[],queries:["Тест"]})}:{type:"message",role:"assistant",content:[{type:"output_text",text:"{}"}]};
+        return {ok:true,status:200,json:async()=>({status:"completed",output:[item],usage:{input_tokens:100,output_tokens:10,input_tokens_details:{cached_tokens:40}}})};
+      },config);
+      const input={navigation_not_evidence:{usage:"Підказки",items:navItems},knowledge:{excerpts:[a]},allowed_reference_ids:[a.id]};
+      await model(phase,"Тест",input,schema,session,{schemaName});
+      const first=JSON.parse(bodies[0].input[0].content),last=JSON.parse(bodies[1].input.at(-1).output);
+      return JSON.stringify(decode(first.navigation_not_evidence.items))===JSON.stringify(navItems)&&
+        JSON.stringify(decode(last.navigation_updates_not_evidence))===JSON.stringify(navItems.slice(1))&&
+        JSON.stringify(first.knowledge)===JSON.stringify(input.knowledge)&&JSON.stringify(last.excerpts)===JSON.stringify([b])&&
+        calls[0].usage.cached_input_tokens===40&&calls[0].context_characters.latest_retrieval===0&&
+        calls[1].context_characters.latest_retrieval===bodies[1].input.at(-1).output.length&&
+        bodies[0].instructions.includes("[id, title, state, via]");
+    });
+  }
   await test("transport_repeated_excerpt_keeps_ids_and_matches",()=>{
     const t=oracleV03EvidenceTransport({excerpts:[a]});
     const raw={ok:true,matches:[{id:a.id,score:0.9}],excerpts:[a,b],allowed_reference_ids:[a.id,b.id],limitations:[]};
