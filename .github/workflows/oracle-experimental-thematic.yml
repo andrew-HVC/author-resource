@@ -57,7 +57,7 @@ jobs:
               cfg.configuration?.methodology_sha1!=="4fcc87e32bae70a29b0a996e8ade47eac937b4f6"||cfg.configuration?.material_count!==189||
               cfg.inventory?.expected!==108||cfg.inventory?.actual!==108||cfg.inventory?.store_status!=="completed"||
               cfg.inventory?.missing?.length!==0||cfg.inventory?.extra?.length!==0||cfg.inventory?.not_completed?.length!==0){
-              console.log("Preflight mismatch; no paid queries sent.");process.exit(1);
+              console.log(JSON.stringify({check:"preflight_mismatch",suite_ok:suite.ok===true,passed:count(suite.passed),total:count(suite.total),config_ok:cfg.ok===true,release:typeof cfg.configuration?.release==="string"&&/^v03-corpus-\d{8}-r\d{2}$/.test(cfg.configuration.release)?cfg.configuration.release:null,catalog_hash_match:cfg.configuration?.catalog_sha1==="fb7af91caa6ea525d2f5becbbf404258a1781131",methodology_hash_match:cfg.configuration?.methodology_sha1==="4fcc87e32bae70a29b0a996e8ade47eac937b4f6",materials:count(cfg.configuration?.material_count),expected:count(cfg.inventory?.expected),actual:count(cfg.inventory?.actual),missing:count(cfg.inventory?.missing?.length),extra:count(cfg.inventory?.extra?.length),not_completed:count(cfg.inventory?.not_completed?.length),store_completed:cfg.inventory?.store_status==="completed",error:code(cfg.error)}));process.exit(1);
             }
             console.log(JSON.stringify({check:"preflight",release:cfg.configuration.release,tests:suite.total,materials:cfg.configuration.material_count,files:cfg.inventory.actual}));
             let passed=0;
