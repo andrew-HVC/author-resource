@@ -44,20 +44,22 @@ jobs:
           const path=x=>typeof x==="string"&&/^(?:terminology|aspects|claims|relations|gaps|research|assumptions|searches|findings|statements|resolved_gaps|review_decisions|synthesis)(?:\[\d+\]|\.[a-z_]+)*$/.test(x)?x:null;
           const ids=x=>(Array.isArray(x)?x:[]).map(r=>r?.id).filter(v=>typeof v==="string"&&/^(?:МС|АТ|СМ|АМ|РМС|ТП|ГР|GR)-\d{2,3}$/.test(v)).slice(0,16);
           const tests=[
-            ["energy_infrastructure","Як у Моделі середовища взаємопов’язані енергетична архітектура території, інфраструктурний поліфункціональний комплекс та лінійний інфраструктурний каркас? У якій послідовності вони проектуються?"],
-            ["agro_typology","Що таке агрозона та стаціонарне мультикультурне поле у Моделі середовища? Чим відрізняється агрозона від зони агронавантаження?"],
-            ["economic_mechanism","Що таке гарантовані майбутні потреби у Моделі середовища? Як вони визначаються, агрегуються та впливають на формування інвестиційного середовища і розвиток фрактальної економіки?"]
+            ["economic_potential","Спираючись на МС-057 та МС-084, поясни зв’язок гарантованих майбутніх потреб, економічного потенціалу та інвестиційного поля."],
+            ["kwatt_value","Спираючись на МС-047, поясни, що представляє KWATT та як він пов’язаний із вартістю."],
+            ["restored_epistemes","Який зв’язок між МС-089 «Незнищенність як елемент стратегії перемоги» та МС-091 «Спільність цілей, але відмінність методів»?"]
           ];
           try{
             const suite=await request({mode:"all"});
             const cfg=await request({mode:"config-live"});
-            if(suite.ok!==true||suite.total!==443||suite.passed!==443||cfg.ok!==true||
-              cfg.configuration?.release!=="v03-corpus-20261223-r05"||
-              cfg.inventory?.expected!==106||cfg.inventory?.actual!==106||cfg.inventory?.store_status!=="completed"||
+            if(suite.ok!==true||suite.total!==473||suite.passed!==473||cfg.ok!==true||
+              cfg.configuration?.release!=="v03-corpus-20261228-r06"||
+              cfg.configuration?.catalog!=="0.3-r06"||cfg.configuration?.catalog_sha1!=="fb7af91caa6ea525d2f5becbbf404258a1781131"||
+              cfg.configuration?.methodology_sha1!=="4fcc87e32bae70a29b0a996e8ade47eac937b4f6"||cfg.configuration?.material_count!==189||
+              cfg.inventory?.expected!==108||cfg.inventory?.actual!==108||cfg.inventory?.store_status!=="completed"||
               cfg.inventory?.missing?.length!==0||cfg.inventory?.extra?.length!==0||cfg.inventory?.not_completed?.length!==0){
               console.log("Preflight mismatch; no paid queries sent.");process.exit(1);
             }
-            console.log(JSON.stringify({check:"preflight",tests:suite.total,files:cfg.inventory.actual}));
+            console.log(JSON.stringify({check:"preflight",release:cfg.configuration.release,tests:suite.total,materials:cfg.configuration.material_count,files:cfg.inventory.actual}));
             let passed=0;
             for(const [id,question] of tests){
               try{
